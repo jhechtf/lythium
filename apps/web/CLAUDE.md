@@ -4,7 +4,7 @@ Guidance for Claude Code when working in `apps/web`. See the repo-root `CLAUDE.m
 
 # What this is
 
-The Lythium review UI: a SvelteKit app that renders a stacked PR diff for review. Svelte 5 (runes), Tailwind 4, `adapter-auto`.
+The Lythium review UI: a SvelteKit app that renders a stacked PR diff for review. Svelte 5 (runes), Tailwind 4, `@sveltejs/adapter-cloudflare` v9 (deployed to Cloudflare Workers, config in `wrangler.jsonc`; v10 drops Wrangler for `cloudflare.config.ts`).
 
 Two experimental features are enabled and relied on:
 
@@ -27,7 +27,9 @@ Also run `pnpm biome ci` from the repo root. `apps/web` has its own `biome.json`
 # Auth flow
 
 GitHub OAuth via `octokit`'s `OAuthApp` (`src/lib/server/octokit.ts`), configured from `$app/env/private` (variables are declared in `src/env.ts`):
-`GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`. The API base URL is `API_URL` (also private static).
+`GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`. The API base URL is `API_URL`. All three are private and read at runtime, so secrets aren't baked into the build.
+
+Call the API with the load event's `fetch`, never the global one: in deployed environments the API has no public URL, and `handleFetch` in `src/hooks.server.ts` sends `API_URL` requests through the `API` service binding. Without the binding (local dev) they go over HTTP.
 
 Login is `GET /auth/github/login?redirectTo=/path` (sets single-use `oauth_state` + `oauth_return` cookies, redirects to GitHub) then `GET /auth/github/callback` (verifies state, exchanges the code, checks `GET /user`, sets the `token` cookie, redirects to the relative return path; failures use SvelteKit `error()`). All logic lives in `src/lib/server/oauth.ts` and is unit-tested in `oauth.spec.ts`.
 

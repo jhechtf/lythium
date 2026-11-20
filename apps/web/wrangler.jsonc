@@ -1,0 +1,29 @@
+// Cloudflare Workers config for the web app (LYT-84), built by
+// @sveltejs/adapter-cloudflare, which sets `main` and the assets directory.
+// Deploy: `pnpm --filter web deploy:staging`.
+// Secrets per environment (`wrangler secret put <NAME> --env staging`), never committed:
+//   GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lythium-web",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "staging": {
+      "name": "lythium-web-staging",
+      // Staging is private. Keep this false until Cloudflare Access protects
+      // this Worker; only then turn it on.
+      "workers_dev": false,
+      "preview_urls": false,
+      // The API has no public URL; see handleFetch in src/hooks.server.ts.
+      "services": [{ "binding": "API", "service": "lythium-api-staging" }],
+      "vars": {
+        // Never resolved: requests to this origin go through the API binding.
+        "API_URL": "https://api.internal"
+      }
+    }
+  }
+}

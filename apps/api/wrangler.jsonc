@@ -1,0 +1,29 @@
+// Cloudflare Workers config for the API (LYT-84). `main.ts` stays the Node entry.
+// Deploy: `pnpm --filter @lythium/api deploy:staging`.
+// Secrets (set per environment, never committed): none yet. ANTHROPIC_API_KEY
+// stays unset until LYT-86 makes AI clustering's spend cap work on Workers.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lythium-api",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-01",
+  // node:crypto, and secrets/vars exposed on process.env.
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // No public URL for the default environment: only named environments deploy.
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "staging": {
+      "name": "lythium-api-staging",
+      // Private: only the web Worker reaches it, through a service binding.
+      "workers_dev": false,
+      "preview_urls": false,
+      "vars": {
+        // AI clustering off in staging: grouping falls back to directories, $0.
+        "CLUSTER_PROVIDER": "none"
+      }
+      // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<staging Hyperdrive id>" }]
+    }
+  }
+}

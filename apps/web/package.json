@@ -17,7 +17,8 @@
     "test:e2e": "playwright test",
     "e2e:ci": "playwright test",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "deploy:staging": "CLOUDFLARE_ENV=staging vite build && wrangler deploy"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
@@ -28,7 +29,7 @@
     "@storybook/addon-svelte-csf": "^5.1.6",
     "@storybook/addon-vitest": "^10.6.8",
     "@storybook/sveltekit": "^10.6.8",
-    "@sveltejs/adapter-auto": "^9.0.0",
+    "@sveltejs/adapter-cloudflare": "^9.1.0",
     "@sveltejs/kit": "^3.5.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
@@ -44,7 +45,8 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.1",
-    "vitest-browser-svelte": "^3.1.0"
+    "vitest-browser-svelte": "^3.1.0",
+    "wrangler": "catalog:"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

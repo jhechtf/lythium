@@ -6,7 +6,9 @@ Guidance for Claude Code when working in `apps/api`. See the repo-root `CLAUDE.m
 
 `@lythium/api` — a small Node + Hono HTTP service that reconstructs a stacked-PR chain from GitHub and returns the combined diff for the web app to render.
 
-**Runtime is Node** (it was Deno until #18). Served with `@hono/node-server`; `tsx` for dev, `tsdown` for the build, Vitest for tests. The Hono `app` lives in `app.ts` (importable from tests without binding a port) and `main.ts` only starts the server (port from `PORT`, default 3000).
+**Runtime is Node locally, Cloudflare Workers when deployed** (it was Deno until #18). Served with `@hono/node-server`; `tsx` for dev, `tsdown` for the build, Vitest for tests. The Hono `app` lives in `app.ts` (importable from tests without binding a port) and `main.ts` only starts the Node server (port from `PORT`, default 3000).
+
+`worker.ts` is the Workers entry (`wrangler.jsonc`, LYT-84): it exports the same `app` and switches the database to one connection per request through the `HYPERDRIVE` binding. Other vars and secrets reach the code through `process.env` (`nodejs_compat`), so routes read configuration the same way on both runtimes. Anything kept in module memory is per Workers instance and short-lived (see LYT-86 for AI clustering's limits). `pnpm --filter @lythium/api dev:worker` runs it on the local Workers runtime; `deploy:staging` deploys.
 
 # Commands
 
