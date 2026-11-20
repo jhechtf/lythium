@@ -7,9 +7,11 @@ import {
   editableBy,
   fetchViewer,
   getReviewDb,
+  perRequestReviewDb,
   requireReviewDb,
   resolvePR,
   setReviewDb,
+  setReviewDbSource,
   VIEWER_CACHE_TTL_MS,
 } from './review-context.ts';
 
@@ -51,6 +53,68 @@ describe('requireReviewDb', () => {
     });
     expect(res.status).toBe(404);
     expect(getReviewDb()).toBeNull();
+  });
+});
+
+describe('perRequestReviewDb', () => {
+  const executionCtx = () => ({
+    waitUntil: vi.fn(),
+    passThroughOnException: vi.fn(),
+    props: {},
+  });
+
+  it('503s when the request has no connection string', async () => {
+    setReviewDbSource(perRequestReviewDb(() => undefined));
+    const res = await probe().request('/guided/x');
+    expect(res.status).toBe(503);
+  });
+
+  it('gives each request its own database and closes it after the response', async () => {
+    const seen: unknown[] = [];
+    setReviewDbSource(
+      perRequestReviewDb(() => 'postgres://user:pw@127.0.0.1:1/none'),
+    );
+    const app = new Hono()
+      .use('/guided/*', requireReviewDb)
+      .get('/guided/x', (c) => {
+        seen.push(c.get('reviewDb'));
+        return c.text('ok');
+      });
+
+    const first = executionCtx();
+    const second = executionCtx();
+    expect((await app.request('/guided/x', {}, {}, first)).status).toBe(200);
+    expect((await app.request('/guided/x', {}, {}, second)).status).toBe(200);
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).not.toBe(seen[1]);
+    // The close is handed to the runtime so it outlives the response.
+    expect(first.waitUntil).toHaveBeenCalledTimes(1);
+    expect(second.waitUntil).toHaveBeenCalledTimes(1);
+    await first.waitUntil.mock.calls[0][0];
+  });
+
+  it('still closes the connection when the route throws', async () => {
+    setReviewDbSource(
+      perRequestReviewDb(() => 'postgres://user:pw@127.0.0.1:1/none'),
+    );
+    const app = new Hono()
+      .use('/guided/*', requireReviewDb)
+      .get('/guided/x', () => {
+        throw new Error('boom');
+      });
+    const ctx = executionCtx();
+    const res = await app.request('/guided/x', {}, {}, ctx);
+    expect(res.status).toBe(500);
+    expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
+  });
+
+  it('works without an execution context (Node)', async () => {
+    setReviewDbSource(
+      perRequestReviewDb(() => 'postgres://user:pw@127.0.0.1:1/none'),
+    );
+    const res = await probe().request('/guided/x');
+    expect(res.status).toBe(200);
   });
 });
 

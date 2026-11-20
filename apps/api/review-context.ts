@@ -1,11 +1,13 @@
 import {
   createDb,
+  createRequestDb,
   type EditablePR,
   editablePR,
   type ReviewDb,
   type VerifiedPR,
   verifiedPR,
 } from '@lythium/db';
+import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import {
   type FetchResult,
@@ -32,8 +34,21 @@ import { tokenHash } from './token-hash.ts';
  * on a public repo anyone can read the PR.
  */
 
+/** The database for one request, and how to let it go when the request ends. */
+export interface ReviewDbLease {
+  db: ReviewDb;
+  release?: () => void;
+}
+
+/** Where `requireReviewDb` gets a database; null means none is configured. */
+export type ReviewDbSource = (c: Context) => ReviewDbLease | null;
+
 let cached: ReviewDb | null | undefined;
 
+/**
+ * Node: one database (and connection pool) shared by every request, from
+ * `DATABASE_URL`, opened on first use.
+ */
 export function getReviewDb(): ReviewDb | null {
   if (cached === undefined) {
     const url = process.env.DATABASE_URL;
@@ -42,23 +57,70 @@ export function getReviewDb(): ReviewDb | null {
   return cached;
 }
 
-/** Tests: inject a database (e.g. PGlite), or null to simulate none. */
+const sharedReviewDb: ReviewDbSource = () => {
+  const db = getReviewDb();
+  return db ? { db } : null;
+};
+
+let source: ReviewDbSource = sharedReviewDb;
+
+/**
+ * Cloudflare Workers: a fresh single connection per request, closed once the
+ * response is sent. Workers can't use a connection opened during another
+ * request, so the Node default (one shared pool) fails there. `url` reads the
+ * connection string for the request, e.g. from a Hyperdrive binding, which
+ * pools connections to Postgres so opening one per request stays cheap.
+ */
+export function perRequestReviewDb(
+  url: (c: Context) => string | undefined,
+): ReviewDbSource {
+  return (c) => {
+    const connectionString = url(c);
+    if (!connectionString) return null;
+    const { db, close } = createRequestDb(connectionString);
+    return { db, release: () => waitUntil(c, close()) };
+  };
+}
+
+/** Keep the isolate alive for `work` after the response, where supported. */
+function waitUntil(c: Context, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work);
+  } catch {
+    // No execution context (Node): the promise still runs to completion.
+  }
+}
+
+/** Entry points: choose how requests get a database (Node uses the default). */
+export function setReviewDbSource(next: ReviewDbSource) {
+  source = next;
+}
+
+/**
+ * Tests: inject a database (e.g. PGlite), null to simulate none, or undefined
+ * to go back to the default (`DATABASE_URL`).
+ */
 export function setReviewDb(db: ReviewDb | null | undefined) {
   cached = db;
+  source = sharedReviewDb;
 }
 
 export const requireReviewDb = createMiddleware<{
   Variables: { reviewDb: ReviewDb };
 }>(async (c, next) => {
-  const db = getReviewDb();
-  if (!db) {
+  const lease = source(c);
+  if (!lease) {
     return c.json(
       { error: 'Guided review is not configured (DATABASE_URL is not set)' },
       503,
     );
   }
-  c.set('reviewDb', db);
-  await next();
+  c.set('reviewDb', lease.db);
+  try {
+    await next();
+  } finally {
+    lease.release?.();
+  }
 });
 
 /**
