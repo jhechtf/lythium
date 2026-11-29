@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -7,11 +8,24 @@ import SidebarItem from './sidebarItem.svelte';
 const statuses = ['reviewed', 'current', 'pending'] as const;
 const themes = ['light', 'dark'] as const;
 
+/** Render, then force the inherited `color-scheme` on the render container. */
+function renderIn(
+  scheme: (typeof themes)[number],
+  props: ComponentProps<typeof SidebarItem>,
+) {
+  const result = render(SidebarItem, props);
+  const items = document.querySelectorAll('.sidebar-item');
+  const container = items[items.length - 1].parentElement as HTMLElement;
+  container.style.colorScheme = scheme;
+  container.dataset.scheme = scheme;
+  return result;
+}
+
 describe('SidebarItem', () => {
   for (const status of statuses) {
     for (const theme of themes) {
       it(`renders ${status} / ${theme} with an accessible name and status`, async () => {
-        render(SidebarItem, { status, theme, label: 'Backend', count: 3 });
+        renderIn(theme, { status, label: 'Backend', count: 3 });
         const name = `Backend ${status[0].toUpperCase()}${status.slice(1)} 3`;
         const btn = page.getByRole('button', { name });
         await expect.element(btn).toBeInTheDocument();
@@ -53,28 +67,20 @@ describe('SidebarItem', () => {
     expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThan(0);
   });
 
-  it('applies the Figma theme colors for current', async () => {
-    render(SidebarItem, {
-      status: 'current',
-      theme: 'light',
-      label: 'Backend',
-      count: 3,
-    });
-    const el = document.querySelector('button') as HTMLElement;
-    const light = getComputedStyle(el);
-    expect(light.backgroundColor).toBe('rgb(239, 246, 255)');
-    expect(light.borderTopColor).toBe('rgb(226, 232, 240)');
-    expect(light.color).toBe('rgb(37, 99, 235)');
-    expect(light.borderRadius).toBe('8px');
+  it('applies the Figma colors for current from the inherited scheme', async () => {
+    renderIn('light', { status: 'current', label: 'Backend', count: 3 });
+    renderIn('dark', { status: 'current', label: 'Dark', count: 3 });
+    const light = document.querySelector(
+      '[data-scheme="light"] .sidebar-item',
+    ) as HTMLElement;
+    const l = getComputedStyle(light);
+    expect(l.backgroundColor).toBe('rgb(239, 246, 255)');
+    expect(l.borderTopColor).toBe('rgb(226, 232, 240)');
+    expect(l.color).toBe('rgb(37, 99, 235)');
+    expect(l.borderRadius).toBe('8px');
 
-    render(SidebarItem, {
-      status: 'current',
-      theme: 'dark',
-      label: 'Dark',
-      count: 3,
-    });
     const dark = document.querySelector(
-      '.sidebar-item[data-theme="dark"]',
+      '[data-scheme="dark"] .sidebar-item',
     ) as HTMLElement;
     const d = getComputedStyle(dark);
     expect(d.backgroundColor).toBe('rgb(31, 41, 55)');
@@ -83,17 +89,30 @@ describe('SidebarItem', () => {
     expect(getComputedStyle(badge).backgroundColor).toBe('rgb(33, 136, 255)');
   });
 
-  it('shows the matching current icon per theme', async () => {
-    render(SidebarItem, {
-      status: 'current',
-      theme: 'dark',
-      label: 'Backend',
-      count: 3,
+  it('colors the single current icon from the inherited scheme, not the OS', async () => {
+    renderIn('light', { status: 'current', label: 'A', count: 1 });
+    renderIn('dark', { status: 'current', label: 'B', count: 1 });
+    const colors = (scheme: string) => {
+      const svg = document.querySelector(
+        `[data-scheme="${scheme}"] svg.sidebar-item__icon`,
+      ) as SVGElement;
+      return {
+        stroke: getComputedStyle(svg.querySelector('rect') as Element).stroke,
+        fill: getComputedStyle(svg.querySelector('circle') as Element).fill,
+        hidden: svg.getAttribute('aria-hidden'),
+      };
+    };
+    expect(colors('light')).toEqual({
+      stroke: 'rgb(37, 99, 235)',
+      fill: 'rgb(37, 99, 235)',
+      hidden: 'true',
     });
-    const dark = document.querySelector('.sidebar-item__icon--dark');
-    const light = document.querySelector('.sidebar-item__icon--light');
-    expect(getComputedStyle(dark as Element).display).toBe('block');
-    expect(getComputedStyle(light as Element).display).toBe('none');
+    expect(colors('dark')).toEqual({
+      stroke: 'rgb(33, 136, 255)',
+      fill: 'rgb(33, 136, 255)',
+      hidden: 'true',
+    });
+    expect(document.querySelectorAll('img')).toHaveLength(0);
   });
 
   it('truncates a long label without wrapping the count', async () => {

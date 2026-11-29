@@ -8,14 +8,12 @@ const { Story } = defineMeta({
 		status: 'pending',
 		label: 'Group Name',
 		count: 3,
-		theme: 'auto',
 	},
 	argTypes: {
 		status: {
 			control: 'inline-radio',
 			options: ['reviewed', 'current', 'pending'],
 		},
-		theme: { control: 'inline-radio', options: ['auto', 'light', 'dark'] },
 	},
 	tags: ['autodocs'],
 });
@@ -33,16 +31,17 @@ const themes = ['light', 'dark'] as const;
 <!-- A fully reviewed group. -->
 <Story name="Reviewed" args={{ status: 'reviewed' }} />
 
-<!-- The full Status x Theme matrix (six variants), with the theme forced per column. -->
+<!-- The full Status x Theme matrix (six variants), with `color-scheme` forced per column. -->
 <Story name="Matrix">
   {#snippet template()}
     <div class="flex gap-4">
       {#each themes as theme (theme)}
         <div
           class="flex w-56 flex-col gap-1 rounded p-3 {theme === 'dark' ? 'bg-zinc-900' : 'bg-white'}"
+          style:color-scheme={theme}
         >
           {#each statuses as status (status)}
-            <SidebarItem {status} {theme} label="Group Name" count={3} />
+            <SidebarItem {status} label="Group Name" count={3} />
           {/each}
         </div>
       {/each}

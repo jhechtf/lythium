@@ -2,7 +2,6 @@
 import type { ClassValue } from 'svelte/elements';
 
 export type SidebarItemStatus = 'reviewed' | 'current' | 'pending';
-export type SidebarItemTheme = 'auto' | 'light' | 'dark';
 
 export type SidebarItemProps = {
 	/** Review state of the group: drives the indicator, colors and `aria-current`. */
@@ -11,10 +10,6 @@ export type SidebarItemProps = {
 	label: string;
 	/** Number shown in the count badge (0 is rendered). */
 	count: number;
-	/**
-	 * `auto` follows the inherited `color-scheme`; `light` / `dark` force it.
-	 */
-	theme?: SidebarItemTheme;
 	class?: ClassValue;
 	onclick?: (event: MouseEvent) => void;
 };
@@ -28,14 +23,11 @@ const statusText: Record<SidebarItemStatus, string> = {
 
 <script lang="ts">
   import Badge from '#components/badge/badge.svelte';
-  import currentDark from './current-dark.svg';
-  import currentLight from './current-light.svg';
 
   let {
     status = 'pending',
     label,
     count,
-    theme = 'auto',
     class: className,
     onclick,
   }: SidebarItemProps = $props();
@@ -43,20 +35,22 @@ const statusText: Record<SidebarItemStatus, string> = {
 
 <!--
   Figma "Sidebar Item" (node 26:61): Status=Reviewed/Current/Pending x
-  Theme=Light/Dark. `auto` collapses the themes onto `light-dark()`.
+  Theme=Light/Dark. The theme is the inherited `color-scheme` (via
+  `light-dark()`); force it on an ancestor, as Badge/Button do.
 -->
 <button
   type="button"
   class={["sidebar-item custom", className]}
   data-status={status}
-  data-theme={theme === 'auto' ? undefined : theme}
   aria-current={status === 'current' ? 'true' : undefined}
   {onclick}
 >
   <span class="sidebar-item__status" aria-hidden="true">
     {#if status === 'current'}
-      <img class="sidebar-item__icon sidebar-item__icon--light" src={currentLight} alt="" width="20" height="20" />
-      <img class="sidebar-item__icon sidebar-item__icon--dark" src={currentDark} alt="" width="20" height="20" />
+      <svg class="sidebar-item__icon" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="18" height="18" rx="9" stroke="currentColor" stroke-width="2" />
+        <circle cx="10" cy="10" r="4" fill="currentColor" />
+      </svg>
     {:else if status === 'reviewed'}
       <span class="sidebar-item__check">✓</span>
     {:else}
@@ -99,14 +93,6 @@ const statusText: Record<SidebarItemStatus, string> = {
     cursor: pointer;
   }
 
-  .sidebar-item[data-theme="light"] {
-    color-scheme: light;
-  }
-
-  .sidebar-item[data-theme="dark"] {
-    color-scheme: dark;
-  }
-
   .sidebar-item:focus-visible {
     outline: 2px solid var(--si-focus);
     outline-offset: 2px;
@@ -129,28 +115,7 @@ const statusText: Record<SidebarItemStatus, string> = {
     display: block;
     width: 20px;
     height: 20px;
-  }
-
-  /* Current ships separate light/dark SVGs; pick by theme (auto: color scheme). */
-  .sidebar-item__icon--dark {
-    display: none;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .sidebar-item:not([data-theme]) .sidebar-item__icon--light {
-      display: none;
-    }
-    .sidebar-item:not([data-theme]) .sidebar-item__icon--dark {
-      display: block;
-    }
-  }
-
-  .sidebar-item[data-theme="dark"] .sidebar-item__icon--light {
-    display: none;
-  }
-
-  .sidebar-item[data-theme="dark"] .sidebar-item__icon--dark {
-    display: block;
+    color: light-dark(#2563eb, #2188ff);
   }
 
   .sidebar-item__check {
