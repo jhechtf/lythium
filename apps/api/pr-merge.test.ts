@@ -118,6 +118,31 @@ const reads = (p: GithubPRFull = pr()) => ({
 
 const merged = json({ merged: true, sha: MERGED_SHA, message: 'Merged' });
 
+type Summary = { number: number; state?: string; merged_at?: string | null };
+
+/**
+ * `GET /pulls?head=…` answered per `state`, as GitHub filters it. A state
+ * with no list answers 500, so a test fails if an unexpected lookup is made.
+ */
+const pullsByState =
+  ({ open, closed }: { open?: Summary[]; closed?: Summary[] }) =>
+  (q: URLSearchParams) => {
+    const list =
+      q.get('state') === 'open'
+        ? open
+        : q.get('state') === 'closed'
+          ? closed
+          : undefined;
+    return list ? json(list) : json({ message: 'unexpected lookup' }, 500);
+  };
+
+const closedPRs = (from: number, count: number, merged_at: string | null) =>
+  Array.from({ length: count }, (_, i) => ({
+    number: from + i,
+    state: 'closed',
+    merged_at,
+  }));
+
 const post = (
   body: unknown,
   {
@@ -213,9 +238,12 @@ describe('resolveParent', () => {
     expect(calls).toEqual([]);
   });
 
-  it('finds an open parent from the live base (no footer)', async () => {
+  it('finds an open parent from the live base without reading history', async () => {
     const calls = stubGithub({
-      'GET /repos/o/r/pulls': json([{ number: 5, state: 'open' }]),
+      // A closed lookup would answer 500 and fail the test.
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [{ number: 5, state: 'open' }],
+      }),
     });
     const r = await resolve(pr({ base: { ...pr().base, ref: 'feat/a' } }));
     expect(r).toMatchObject({
@@ -223,16 +251,62 @@ describe('resolveParent', () => {
       number: 5,
       blocker: { reason: 'blocked_by_parent', detail: '#5' },
     });
-    // The parent's head is looked up in the base repository, every state.
+    // The parent's head is looked up in the base repository, open PRs only.
+    expect(calls).toHaveLength(1);
     expect(calls[0].search).toContain('head=o:feat%2Fa');
-    expect(calls[0].search).toContain('state=all');
+    expect(calls[0].search).toContain('state=open');
+  });
+
+  it('blocks on every PR of a full open page', async () => {
+    stubGithub({
+      'GET /repos/o/r/pulls': pullsByState({
+        open: Array.from({ length: 100 }, (_, i) => ({ number: 100 + i })),
+      }),
+    });
+    const r = await resolve(pr({ base: { ...pr().base, ref: 'feat/a' } }));
+    expect(r).toMatchObject({ kind: 'unmerged', number: 100 });
+  });
+
+  it('is none for a busy base with 100+ closed PRs, one merged', async () => {
+    const calls = stubGithub({
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [],
+        closed: [
+          ...closedPRs(100, 99, null),
+          { number: 500, state: 'closed', merged_at: '2026-01-01T00:00:00Z' },
+        ],
+      }),
+    });
+    const r = await resolve(pr({ base: { ...pr().base, ref: 'develop' } }));
+    expect(r).toEqual({ kind: 'none' });
+    expect(
+      calls.map((c) => new URLSearchParams(c.search).get('state')),
+    ).toEqual(['open', 'closed']);
+  });
+
+  it('is unresolved for a full closed page with nothing merged', async () => {
+    stubGithub({
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [],
+        closed: closedPRs(100, 100, null),
+      }),
+    });
+    const r = await resolve(pr({ base: { ...pr().base, ref: 'develop' } }));
+    expect(r).toMatchObject({
+      kind: 'unresolved',
+      blocker: {
+        reason: 'parent_unresolved',
+        detail: expect.stringContaining('too many'),
+      },
+    });
   });
 
   it('is unresolved when the live base only has closed-unmerged PRs', async () => {
     stubGithub({
-      'GET /repos/o/r/pulls': json([
-        { number: 5, state: 'closed', merged_at: null },
-      ]),
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [],
+        closed: [{ number: 5, state: 'closed', merged_at: null }],
+      }),
     });
     const r = await resolve(pr({ base: { ...pr().base, ref: 'feat/a' } }));
     expect(r).toMatchObject({
@@ -243,16 +317,28 @@ describe('resolveParent', () => {
 
   it('is none when the live base branch was merged', async () => {
     stubGithub({
-      'GET /repos/o/r/pulls': json([
-        { number: 5, state: 'closed', merged_at: '2026-01-01T00:00:00Z' },
-      ]),
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [],
+        closed: [
+          { number: 5, state: 'closed', merged_at: '2026-01-01T00:00:00Z' },
+        ],
+      }),
     });
     const r = await resolve(pr({ base: { ...pr().base, ref: 'release/1.x' } }));
     expect(r).toEqual({ kind: 'none' });
   });
 
-  it('reports a failed lookup instead of guessing', async () => {
-    stubGithub({ 'GET /repos/o/r/pulls': json({ message: 'boom' }, 500) });
+  it.each([
+    ['the open lookup fails', pullsByState({})],
+    ['the open lookup is not a list', () => json({ message: 'odd' })],
+    ['the closed lookup fails', pullsByState({ open: [] })],
+    [
+      'the closed lookup is not a list',
+      (q: URLSearchParams) =>
+        q.get('state') === 'open' ? json([]) : json({ message: 'odd' }),
+    ],
+  ])('reports a failed lookup when %s', async (_, route) => {
+    stubGithub({ 'GET /repos/o/r/pulls': route });
     const r = await resolve(pr({ base: { ...pr().base, ref: 'feat/a' } }));
     expect(r).toMatchObject({ kind: 'lookup_failed' });
   });
@@ -379,7 +465,9 @@ describe('resolveParent', () => {
     });
 
     it('blocks on an unsubmitted parent branch (no gap skipping)', async () => {
-      stubGithub({ 'GET /repos/o/r/pulls': json([]) });
+      stubGithub({
+        'GET /repos/o/r/pulls': pullsByState({ open: [], closed: [] }),
+      });
       const r = await resolve(
         stacked(
           footer(
@@ -400,13 +488,31 @@ describe('resolveParent', () => {
       });
     });
 
-    it('is none when the footer says trunk and the PR targets it', async () => {
+    it('is none when the footer says trunk and the PR targets the default branch', async () => {
       const calls = stubGithub({});
       const r = await resolve(
         stacked(footer('`main` (trunk)', prLine('feat/b', 7, true)), 'main'),
       );
       expect(r).toEqual({ kind: 'none' });
       expect(calls).toEqual([]);
+    });
+
+    it('checks a footer trunk claim for a non-default base against GitHub', async () => {
+      // A forged footer: `feat/a` labelled trunk while its PR #5 is open.
+      const calls = stubGithub({
+        'GET /repos/o/r/pulls': pullsByState({
+          open: [{ number: 5, state: 'open' }],
+        }),
+      });
+      const r = await resolve(
+        stacked(footer('`feat/a` (trunk)', prLine('feat/b', 7, true))),
+      );
+      expect(r).toMatchObject({
+        kind: 'unmerged',
+        number: 5,
+        blocker: { reason: 'blocked_by_parent', detail: '#5' },
+      });
+      expect(calls[0].search).toContain('head=o:feat%2Fa');
     });
 
     it.each([
@@ -678,7 +784,7 @@ describe('POST …/pr/:pr_number/merge', () => {
 
   describe('blocked (409, nothing written)', () => {
     const blocked = async (
-      routes: Record<string, Response>,
+      routes: Parameters<typeof stubGithub>[0],
       body: unknown = { method: 'squash', delete_branch: true },
     ) => {
       const calls = stubGithub(routes);
@@ -691,11 +797,32 @@ describe('POST …/pr/:pr_number/merge', () => {
       const p = pr({ base: { ...pr().base, ref: 'feat/a' } });
       const { res, out } = await blocked({
         ...reads(p),
-        'GET /repos/o/r/pulls': json([{ number: 5, state: 'open' }]),
+        'GET /repos/o/r/pulls': pullsByState({
+          open: [{ number: 5, state: 'open' }],
+        }),
       });
       expect(res.status).toBe(409);
       expect(out).toEqual({
         error: 'Merge this stack base-first: the parent PR is not merged',
+        code: 'blocked',
+        blocked_by: [{ reason: 'blocked_by_parent', detail: '#5' }],
+      });
+    });
+
+    it('by an open parent behind a forged trunk footer', async () => {
+      const p = pr({
+        body: footer('`feat/a` (trunk)', prLine('feat/b', 7, true)),
+        base: { ...pr().base, ref: 'feat/a' },
+      });
+      const { res, out } = await blocked({
+        ...reads(p),
+        'GET /repos/o/r/pulls': pullsByState({
+          open: [{ number: 5, state: 'open' }],
+        }),
+        'PUT /repos/o/r/pulls/7/merge': merged,
+      });
+      expect(res.status).toBe(409);
+      expect(out).toMatchObject({
         code: 'blocked',
         blocked_by: [{ reason: 'blocked_by_parent', detail: '#5' }],
       });
@@ -825,15 +952,45 @@ describe('POST …/pr/:pr_number/merge', () => {
     },
   );
 
-  it('fails closed when the parent lookup fails', async () => {
+  it.each([
+    ['the open lookup fails', pullsByState({})],
+    ['the open lookup is not a list', () => json({ message: 'odd' })],
+    ['the closed lookup fails', pullsByState({ open: [] })],
+    [
+      'the closed lookup is not a list',
+      (q: URLSearchParams) =>
+        q.get('state') === 'open' ? json([]) : json({ message: 'odd' }),
+    ],
+  ])('fails closed when %s', async (_, route) => {
     const p = pr({ base: { ...pr().base, ref: 'feat/a' } });
     const calls = stubGithub({
       ...reads(p),
-      'GET /repos/o/r/pulls': json({ message: 'boom' }, 500),
+      'GET /repos/o/r/pulls': route,
+      'PUT /repos/o/r/pulls/7/merge': merged,
     });
     const res = await post({ method: 'merge' });
     expect(res.status).toBe(502);
     expect(writes(calls)).toEqual([]);
+  });
+
+  it('merges into a busy non-default base whose history shows a merge', async () => {
+    const p = pr({ base: { ...pr().base, ref: 'develop' } });
+    const calls = stubGithub({
+      ...reads(p),
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [],
+        closed: [
+          ...closedPRs(100, 99, null),
+          { number: 500, state: 'closed', merged_at: '2026-01-01T00:00:00Z' },
+        ],
+      }),
+      'PUT /repos/o/r/pulls/7/merge': merged,
+    });
+    const res = await post({ method: 'merge' });
+    expect(res.status).toBe(200);
+    expect(writes(calls).map((c) => c.path)).toEqual([
+      '/repos/o/r/pulls/7/merge',
+    ]);
   });
 
   it('merges a PR whose stacked parent is merged and which was retargeted', async () => {
@@ -1009,14 +1166,46 @@ describe('GET PR details with the shared parent resolver', () => {
     ]);
   });
 
-  it('still degrades a failed parent lookup to no parent', async () => {
+  it('blocks an open parent behind a forged trunk footer', async () => {
+    const p = pr({
+      body: footer('`feat/a` (trunk)', prLine('feat/b', 7, true)),
+      base: { ...pr().base, ref: 'feat/a' },
+    });
+    stubGithub({
+      ...reads(p),
+      'GET /repos/o/r/pulls/7/commits': json([
+        { sha: SHA, commit: { message: 'x' } },
+      ]),
+      'GET /repos/o/r/pulls': pullsByState({
+        open: [{ number: 5, state: 'open' }],
+      }),
+    });
+    const res = await app.request('/repos/github/o/r/pr/7', {
+      headers: { Authorization: 'Bearer t' },
+    });
+    const body = (await res.json()) as PRDetailsResponse;
+    expect(body.parent_pr).toBe(5);
+    expect(body.merge.blocked_by).toEqual([
+      { reason: 'blocked_by_parent', detail: '#5' },
+    ]);
+  });
+
+  it.each([
+    ['the open lookup fails', pullsByState({})],
+    ['the closed lookup fails', pullsByState({ open: [] })],
+    [
+      'the closed lookup is not a list',
+      (q: URLSearchParams) =>
+        q.get('state') === 'open' ? json([]) : json({ message: 'odd' }),
+    ],
+  ])('still degrades to no parent when %s', async (_, route) => {
     const p = pr({ base: { ...pr().base, ref: 'feat/a' } });
     stubGithub({
       ...reads(p),
       'GET /repos/o/r/pulls/7/commits': json([
         { sha: SHA, commit: { message: 'x' } },
       ]),
-      'GET /repos/o/r/pulls': json({}, 500),
+      'GET /repos/o/r/pulls': route,
     });
     const res = await app.request('/repos/github/o/r/pr/7', {
       headers: { Authorization: 'Bearer t' },

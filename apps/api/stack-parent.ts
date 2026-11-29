@@ -128,15 +128,18 @@ const unmergedPR = (number: number, closed: boolean): ParentResolution => ({
   },
 });
 
-/** Open PRs at most; a full page means the list may go on. */
+/** PRs per lookup page; a full page means the list may go on. */
 const LOOKUP_PAGE = 100;
 
 /**
  * The live answer from `base.ref` alone: the PR(s) in the base repository
  * whose head is that branch.
+ * Open PRs are read first (`state=open`); closed history only when none is
+ * open, so an open parent on a later page of history can't be missed.
  * - an open one → `unmerged` (it would be merged into an unmerged branch)
  * - none open, at least one merged → `none` (a long-lived branch such as a
  *   release branch can have had PRs; only the footer says which was the parent)
+ * - none open, a full page of closed ones with none merged → `unresolved`
  * - only closed-unmerged ones → `unresolved` (which one was the parent is a
  *   guess)
  * - none at all → `no_pr` (no parent, unless the footer names an unsubmitted
@@ -155,40 +158,60 @@ async function liveParent(
   }
   // Same-repo stacks: the parent's head lives in the base repository.
   const owner = pr.base.repo?.owner?.login ?? routeOwner;
-  const result = await githubFetch(
-    `${base}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(baseRef)}&state=all&per_page=${LOOKUP_PAGE}`,
-    token,
-  );
-  if (!result.ok) return { kind: 'lookup_failed', result };
-  if (!Array.isArray(result.data)) {
+  const lookup = async (state: 'open' | 'closed') => {
+    const result = await githubFetch(
+      `${base}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(baseRef)}&state=${state}&per_page=${LOOKUP_PAGE}`,
+      token,
+    );
+    if (!result.ok) return { ok: false as const, result };
+    if (!Array.isArray(result.data)) {
+      return {
+        ok: false as const,
+        result: { ...result, ok: false, status: 502 },
+      };
+    }
+    const page = result.data as GithubPRSummary[];
     return {
-      kind: 'lookup_failed',
-      result: { ...result, ok: false, status: 502 },
+      ok: true as const,
+      full: page.length >= LOOKUP_PAGE,
+      list: page.filter(
+        (p) => p && typeof p.number === 'number' && p.number !== pr.number,
+      ),
     };
+  };
+
+  // Open PRs first: the only ones that block, and few even on a busy branch.
+  // Everything this query returns counts as open (fail closed), so a full
+  // page still blocks on the PRs it shows.
+  const opened = await lookup('open');
+  if (!opened.ok) {
+    return { kind: 'lookup_failed', result: opened.result };
   }
-  const list = (result.data as GithubPRSummary[]).filter(
-    (p) => p && typeof p.number === 'number' && p.number !== pr.number,
-  );
-  // Anything not explicitly closed counts as open (fail closed).
-  const open = list.filter((p) => p.state !== 'closed' && !isMerged(p));
-  if (open.length > 0) {
+  if (opened.list.length > 0) {
     return {
       kind: 'unmerged',
-      number: open[0].number,
+      number: opened.list[0].number,
       blocker: {
         reason: 'blocked_by_parent',
-        detail: open.map((p) => `#${p.number}`).join(', '),
+        detail: opened.list.map((p) => `#${p.number}`).join(', '),
       },
     };
   }
-  // A full page with nothing open: an open one could be on a later page.
-  if (result.data.length >= LOOKUP_PAGE) {
+
+  // Nothing open: closed history decides. One merged PR is enough, even on a
+  // full page.
+  const closed = await lookup('closed');
+  if (!closed.ok) {
+    return { kind: 'lookup_failed', result: closed.result };
+  }
+  if (closed.list.some(isMerged)) return { kind: 'none' };
+  // A full page with nothing merged: a merged one could be on a later page.
+  if (closed.full) {
     return unresolved(`too many pull requests from \`${baseRef}\` to check`);
   }
-  if (list.some(isMerged)) return { kind: 'none' };
-  if (list.length > 0) {
+  if (closed.list.length > 0) {
     return unresolved(
-      `\`${baseRef}\` only has pull requests closed without merging (${list
+      `\`${baseRef}\` only has pull requests closed without merging (${closed.list
         .map((p) => `#${p.number}`)
         .join(', ')})`,
     );
@@ -228,7 +251,9 @@ export async function resolveParent(
   if (!parent) return unresolved('stack metadata has no parent entry');
 
   if (parent.kind === 'trunk') {
-    if (parent.branch === baseRef) return { kind: 'none' };
+    // The body is author-editable: confirm "trunk" against GitHub (free for
+    // the default branch, which `liveParent` short-circuits).
+    if (parent.branch === baseRef) return live();
     return unresolved(
       `stack metadata says the parent is trunk \`${parent.branch}\`, but the PR targets \`${baseRef}\``,
     );
