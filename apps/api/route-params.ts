@@ -29,6 +29,12 @@ export function repoParams(c: Context) {
 // GitHub has an implementation today (GitLab / Forgejo are planned).
 export const SUPPORTED_SOURCES = ['github'] as const;
 
+/**
+ * The route's `:source`. A route mounted without one (the source-less
+ * `POST /repos/:owner/:repo/pr/:pr_number/merge`) is GitHub.
+ */
+export const routeSource = (c: Context) => c.req.param('source') ?? 'github';
+
 export function unsupportedSource(c: Context, source: string) {
   if ((SUPPORTED_SOURCES as readonly string[]).includes(source)) return null;
   return c.json(
@@ -57,7 +63,7 @@ export function bearerToken(c: Context) {
  * repeat them later to get the values; they're pure and cost nothing.
  */
 const checkRequest = createMiddleware(async (c, next) => {
-  const badSource = unsupportedSource(c, c.req.param('source') ?? '');
+  const badSource = unsupportedSource(c, routeSource(c));
   if (badSource) return badSource;
   const auth = bearerToken(c);
   if (auth.error) return auth.error;

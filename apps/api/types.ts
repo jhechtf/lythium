@@ -65,7 +65,16 @@ export type MergeBlockReason =
   | 'failing_checks'
   | 'pending_reviews'
   | 'changes_requested'
+  /** The stack parent isn't merged (open, closed unmerged or not submitted). */
   | 'blocked_by_parent'
+  /**
+   * The stack parent can't be determined for sure: the stack metadata in the
+   * PR body disagrees with the PR's base, or only closed-unmerged PRs come
+   * from the base branch. `detail` says which.
+   */
+  | 'parent_unresolved'
+  /** The parent is merged but this PR still targets its branch: retarget first. */
+  | 'stale_base'
   | 'branch_protection';
 
 export interface MergeBlocker {
@@ -151,7 +160,10 @@ export interface PRDetailsResponse {
   reviewers: PRReviewer[];
   stats: { files_changed: number; additions: number; deletions: number };
   latest_commit: PRLatestCommit | null;
-  /** Number of the open PR whose head is this PR's base, when stacked. */
+  /**
+   * Number of the unmerged parent PR when stacked (open, or closed without
+   * merging), or the merged parent this PR still targets. Null otherwise.
+   */
   parent_pr: number | null;
   merge: MergeStatus;
 }
@@ -203,6 +215,104 @@ export type SubmitReviewErrorCode =
   | 'body_required'
   | 'stale_head'
   | 'rejected';
+
+// ---------------------------------------------------------------------------
+// Merging a PR (LYT-58)
+// ---------------------------------------------------------------------------
+
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
+
+/** `POST …/pr/:pr_number/merge`: merges this PR only, never its stack. */
+export interface MergePRRequest {
+  method: MergeMethod;
+  /** Delete the head branch once the merge is confirmed. Default false. */
+  delete_branch?: boolean;
+  /**
+   * The head sha the caller looked at. When the PR has moved on since, the
+   * API answers 409 (`stale_head`) instead of merging unseen code. Without
+   * it, the head the API reads is pinned for the merge.
+   */
+  sha?: string;
+}
+
+/**
+ * Why the head branch was or wasn't deleted.
+ * - `not_requested`: `delete_branch` was false
+ * - `deleted`: the branch is gone
+ * - `already_deleted`: it was gone already (e.g. the repo deletes merged branches)
+ * - `skipped`: not attempted for safety; `reason` says why
+ * - `failed`: GitHub refused or didn't answer; `error` says why. The merge
+ *   still happened: don't retry it
+ */
+export type BranchDeletionStatus =
+  | 'not_requested'
+  | 'deleted'
+  | 'already_deleted'
+  | 'skipped'
+  | 'failed';
+
+export type BranchDeletionSkipReason =
+  /** The head repository (e.g. a fork) no longer exists. */
+  | 'head_repo_unavailable'
+  /** The head branch is its repository's default branch. */
+  | 'default_branch'
+  /** The head branch is the PR's own base. */
+  | 'base_branch'
+  | 'protected_branch'
+  /** The branch has commits beyond the merged head: deleting would lose them. */
+  | 'branch_moved';
+
+export interface BranchDeletion {
+  status: BranchDeletionStatus;
+  /** `owner/repo` of the head repository; null when not requested or unknown. */
+  repository: string | null;
+  /** The head branch; null when not requested. */
+  ref: string | null;
+  reason?: BranchDeletionSkipReason;
+  error?: string;
+}
+
+/**
+ * 200 from `POST …/merge`. Always means the PR is merged, even when branch
+ * deletion failed: check `branch_deletion`, and never retry the merge.
+ */
+export interface MergePRResponse {
+  merged: true;
+  /** The merge (or squash / last rebased) commit sha. */
+  sha: string;
+  method: MergeMethod;
+  /** The head sha that was merged. */
+  head_sha: string;
+  message: string | null;
+  branch_deletion: BranchDeletion;
+}
+
+/**
+ * `code` on a failed merge, next to `error`:
+ * - `blocked` (409): `blocked_by` lists why, the same reasons as the PR
+ *   details' `merge.blocked_by` (parent not merged, checks, reviews, …)
+ * - `stale_head` (409): the head isn't `sha` from the request, or it moved
+ *   while merging; `head_sha` is the head the API saw
+ * - `rejected` (409): GitHub refused the merge (e.g. the method isn't
+ *   allowed, required checks); `error` is its reason
+ * - `outcome_unknown` (502/504): GitHub didn't answer clearly. The PR may be
+ *   merged: re-read it before trying again
+ */
+export type MergePRErrorCode =
+  | 'blocked'
+  | 'stale_head'
+  | 'rejected'
+  | 'outcome_unknown';
+
+/** The body of a failed merge with a `code` (409, or 502/504 `outcome_unknown`). */
+export interface MergePRErrorResponse {
+  error: string;
+  code: MergePRErrorCode;
+  /** With `blocked`. */
+  blocked_by?: MergeBlocker[];
+  /** With `stale_head`. */
+  head_sha?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Guided review: groups (LYT-61)

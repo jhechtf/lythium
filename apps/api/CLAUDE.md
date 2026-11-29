@@ -26,6 +26,8 @@ GET /repos/:source/:owner/:repo/pr/:pr_number/diff
 GET /repos/:source/:owner/:repo/pr/:pr_number        # PR details + merge status (pr-details.ts)
 GET /repos/:source/:owner/:repo/pr/:pr_number/checks # CI state, counts and per-check detail (checks.ts)
 POST /repos/:source/:owner/:repo/pr/:pr_number/reviews # submit a review (pr-review.ts)
+POST /repos/:source/:owner/:repo/pr/:pr_number/merge   # merge one PR (pr-merge.ts)
+POST /repos/:owner/:repo/pr/:pr_number/merge           # same, source-less = GitHub
 GET /inbox                                           # PRs awaiting my review (inbox.ts)
 
 # Guided review (review-groups.ts; needs DATABASE_URL, else 503)
@@ -116,6 +118,15 @@ Guided review needs state GitHub doesn't hold: review groups, which groups a rev
 - **Errors** carry a `code` (`SubmitReviewErrorCode`): `own_pr` (422; checked locally from `resolvePR`'s author id vs `fetchViewer`, and also recognized in GitHub's 422 message), `body_required` (400; REQUEST_CHANGES and COMMENT need a summary unless a pending review is being submitted), `stale_head` (409; `commitId` behind the head, or a pending review on an older commit), `rejected` (any other GitHub 422, with GitHub's reason from `githubErrorMessage`). Other failures go through `upstreamError`, so a token without permission to review gets 403.
 - **Writes** use `githubPost` in `github.ts` (same never-throws contract as `githubFetch`). A timeout (504) doesn't mean the review wasn't submitted; nothing retries it.
 - Body ≤ 65,536 characters (GitHub's limit); request body capped at 1 MB.
+
+# Merging a PR (LYT-58)
+
+`POST …/merge` `{ method: merge|squash|rebase, delete_branch?, sha? }` (`MergePRRequest`) merges **only** the selected PR, never its stack. Also mounted source-less (`/repos/:owner/:repo/pr/:n/merge`); `routeSource` treats a missing `:source` as `github`. No database.
+
+- **Blockers** come from `computeMergeStatus`, the same policy as the details route, so `blocked_by` matches `merge.blocked_by` there. Blocked → **409** `{ code: 'blocked', blocked_by }`. Unlike details, the merge route never degrades: reviews and check runs are read in full (every page) and a failed reviews, checks or parent lookup fails the request instead of reading as "nothing blocks".
+- **Parent** (`stack-parent.ts`, shared with `GET …/pr/:n`): the `ly submit` stack footer names the immediate parent (the entry before `← this PR`; trunk and unsubmitted branches are kept so the order has no gaps) and its live state is fetched, so a closed-unmerged parent blocks. The footer is only trusted when it agrees with the live `base.ref` (it can be stale: `ly submit` sets the base before rewriting it, and a footer failure is non-fatal); any disagreement is `parent_unresolved`. A merged parent the PR still targets is `stale_base`. Without a footer: the PRs in the base repo whose head is `base.ref` (`state=all`): an open one blocks, only closed-unmerged ones are `parent_unresolved`, a merged one or none is no parent; a base that is the default branch needs no lookup. The details route degrades a failed lookup to no parent (`parentForDetails`).
+- **Write**: one `PUT /pulls/{n}/merge` with `sha` pinned to the head that was checked (`sha` in the request, if given, must match it → else 409 `stale_head`). GitHub 409 → `stale_head`, 405/422 or a 2xx with `merged: false` → 409 `rejected` (GitHub's reason), 5xx/timeout → `outcome_unknown` (the PR may be merged; nothing retries). Writes go through `githubWrite` in `github.ts` (any method, handles `204`).
+- **Branch deletion** runs only after GitHub confirms the merge, in the head repository (a fork's branch is in the fork), with each ref segment encoded. It is skipped for a missing head repo, the head repo's default branch, the PR's base, a protected branch, or a branch whose tip moved past the merged head. A failed deletion is still a **200** (`branch_deletion.status: 'failed'`), so a client never retries the merge.
 
 Migrations: `pnpm --filter @lythium/db generate` after a schema change, `DB_URL=… pnpm --filter @lythium/db migrate` to apply.
 

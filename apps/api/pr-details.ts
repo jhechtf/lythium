@@ -1,3 +1,4 @@
+import type { GithubRepoRef } from './stack-parent.ts';
 import type {
   MergeBlocker,
   MergeStatus,
@@ -19,8 +20,19 @@ export interface GithubPRFull {
   mergeable: boolean | null;
   mergeable_state?: string;
   user: { login: string } | null;
-  head: { ref: string; sha: string; label: string };
-  base: { ref: string; sha: string; label: string };
+  head: {
+    ref: string;
+    sha: string;
+    label: string;
+    /** Null when the head repository (e.g. a fork) was deleted. */
+    repo?: GithubRepoRef | null;
+  };
+  base: {
+    ref: string;
+    sha: string;
+    label: string;
+    repo?: GithubRepoRef | null;
+  };
   labels: { name: string; color: string }[];
   requested_reviewers?: { login: string }[];
   requested_teams?: { slug: string }[];
@@ -121,8 +133,19 @@ export function computeMergeStatus(input: {
   reviewers: PRReviewer[];
   checks: GithubCheckRun[] | null;
   parentPr: number | null;
+  /**
+   * The parent blocker from `resolveParent` (`stack-parent.ts`). Without it,
+   * an open `parentPr` blocks as `#n`.
+   */
+  parentBlocker?: MergeBlocker | null;
 }): MergeStatus {
   const { pr, state, reviewers, checks, parentPr } = input;
+  const parentBlocker =
+    input.parentBlocker !== undefined
+      ? input.parentBlocker
+      : parentPr !== null
+        ? ({ reason: 'blocked_by_parent', detail: `#${parentPr}` } as const)
+        : null;
   const blocked_by: MergeBlocker[] = [];
 
   if (state === 'merged' || state === 'closed') {
@@ -166,9 +189,7 @@ export function computeMergeStatus(input: {
       detail: pending.map((r) => r.login).join(', '),
     });
   }
-  if (parentPr !== null) {
-    blocked_by.push({ reason: 'blocked_by_parent', detail: `#${parentPr}` });
-  }
+  if (parentBlocker) blocked_by.push(parentBlocker);
   // GitHub says blocked but we found no specific cause (e.g. required checks
   // not yet reported, required review count, branch rules).
   if (blocked_by.length === 0 && pr.mergeable_state === 'blocked') {
@@ -178,20 +199,29 @@ export function computeMergeStatus(input: {
   return { mergeable: blocked_by.length === 0, blocked_by };
 }
 
+/** Reviewer states for a PR: its review history plus open review requests. */
+export function reviewersOf(
+  pr: GithubPRFull,
+  reviews: GithubReview[],
+): PRReviewer[] {
+  const requested = [
+    ...(pr.requested_reviewers ?? []).map((r) => r.login),
+    ...(pr.requested_teams ?? []).map((t) => `team:${t.slug}`),
+  ];
+  return mapReviewers(reviews, requested);
+}
+
 export function buildPRDetails(input: {
   pr: GithubPRFull;
   reviews: GithubReview[];
   latestCommit: GithubCommit | undefined;
   checks: GithubCheckRun[] | null;
   parentPr: number | null;
+  parentBlocker?: MergeBlocker | null;
 }): PRDetailsResponse {
-  const { pr, reviews, latestCommit, checks, parentPr } = input;
+  const { pr, reviews, latestCommit, checks, parentPr, parentBlocker } = input;
   const state = mapState(pr);
-  const requested = [
-    ...(pr.requested_reviewers ?? []).map((r) => r.login),
-    ...(pr.requested_teams ?? []).map((t) => `team:${t.slug}`),
-  ];
-  const reviewers = mapReviewers(reviews, requested);
+  const reviewers = reviewersOf(pr, reviews);
   return {
     number: pr.number,
     title: pr.title,
@@ -210,6 +240,13 @@ export function buildPRDetails(input: {
     },
     latest_commit: mapLatestCommit(latestCommit),
     parent_pr: parentPr,
-    merge: computeMergeStatus({ pr, state, reviewers, checks, parentPr }),
+    merge: computeMergeStatus({
+      pr,
+      state,
+      reviewers,
+      checks,
+      parentPr,
+      parentBlocker,
+    }),
   };
 }
