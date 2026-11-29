@@ -68,26 +68,42 @@ export async function githubFetch(
 }
 
 /**
- * POST JSON to the GitHub API. Same contract as `githubFetch`: never throws,
- * 504 on timeout, 502 on a network error or unreadable body. A failed write's
- * `data` is GitHub's raw error text (see `githubErrorMessage`). A timeout
- * doesn't mean the write failed: GitHub may still have applied it.
+ * Write to the GitHub API (`POST`, `PUT`, `PATCH` or `DELETE`, with an
+ * optional JSON body). Same contract as `githubFetch`: never throws, 504 on
+ * timeout, 502 on a network error or unreadable body. A success with no body
+ * (e.g. `204 No Content`) has `data: null`. A failed write's `data` is
+ * GitHub's raw error text (see `githubErrorMessage`). A timeout doesn't mean
+ * the write failed: GitHub may still have applied it, so never retry one
+ * automatically.
  */
-export async function githubPost(
+export async function githubWrite(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   token: string,
-  body: unknown,
+  body?: unknown,
   timeoutMs = GITHUB_TIMEOUT_MS,
 ): Promise<FetchResult> {
   try {
     const res = await fetch(`https://api.github.com${path}`, {
-      method: 'POST',
-      headers: { ...githubHeaders(token), 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      method,
+      headers:
+        body === undefined
+          ? githubHeaders(token)
+          : { ...githubHeaders(token), 'Content-Type': 'application/json' },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const data: unknown = res.ok ? await res.json() : await res.text();
-    return { ok: res.ok, status: res.status, data, headers: res.headers };
+    const text = await res.text();
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        data: text,
+        headers: res.headers,
+      };
+    }
+    const data: unknown = text.trim() === '' ? null : JSON.parse(text);
+    return { ok: true, status: res.status, data, headers: res.headers };
   } catch (err) {
     const name = (err as { name?: string } | null)?.name;
     return localFailure(
@@ -95,6 +111,14 @@ export async function githubPost(
     );
   }
 }
+
+/** POST JSON to the GitHub API: `githubWrite` with `POST`. */
+export const githubPost = (
+  path: string,
+  token: string,
+  body: unknown,
+  timeoutMs = GITHUB_TIMEOUT_MS,
+) => githubWrite('POST', path, token, body, timeoutMs);
 
 /** A GraphQL read can scan up to 100 PRs in one call: allow more than REST. */
 export const GRAPHQL_TIMEOUT_MS = 20_000;

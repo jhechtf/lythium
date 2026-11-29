@@ -19,11 +19,13 @@ import {
   type GithubPRFull,
   type GithubReview,
 } from './pr-details.ts';
+import { mergeRoutes } from './pr-merge.ts';
 import { submitReviewRoutes } from './pr-review.ts';
 import { reviewGenerateRoutes } from './review-generate.ts';
 import { reviewGroupRoutes } from './review-groups.ts';
 import { reviewProgressRoutes } from './review-progress.ts';
 import { bearerToken, repoParams, unsupportedSource } from './route-params.ts';
+import { parentForDetails, resolveParent } from './stack-parent.ts';
 import type {
   DiffFile,
   PRChecksResponse,
@@ -246,12 +248,11 @@ export const app = new Hono()
             (d) => (d as { check_runs?: GithubCheckRun[] }).check_runs ?? [],
           ),
         ),
-        optional(
-          githubFetch(
-            `${base}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(pr.base.ref)}&state=open`,
-            token,
-          ),
-        ),
+        // Same parent source as the merge route; a failed lookup degrades
+        // to "no parent" here (`parentForDetails`), never there.
+        pr.state === 'open'
+          ? optional(resolveParent(pr, token, base, owner))
+          : null,
       ]);
 
     if (!reviewsResult.ok)
@@ -261,13 +262,7 @@ export const app = new Hono()
     // Checks and parent lookup degrade gracefully: a token without checks
     // access shouldn't make the whole PR unreadable.
     const checks = checksResult?.ok ? checksResult.items : null;
-    const parentList =
-      parentResult?.ok && Array.isArray(parentResult.data)
-        ? (parentResult.data as { number: number }[])
-        : [];
-    // Only a still-open parent blocks; merged parents aren't returned by state=open.
-    const parentPr =
-      pr.state === 'open' ? (parentList[0]?.number ?? null) : null;
+    const { parentPr, parentBlocker } = parentForDetails(parentResult);
 
     return c.json<PRDetailsResponse>(
       buildPRDetails({
@@ -276,6 +271,7 @@ export const app = new Hono()
         latestCommit: (commitResult.data as GithubCommit[])[0],
         checks,
         parentPr,
+        parentBlocker,
       }),
     );
   })
@@ -331,6 +327,9 @@ export const app = new Hono()
   })
   .route('/', inboxRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', submitReviewRoutes)
+  .route('/repos/:source/:owner/:repo/pr/:pr_number', mergeRoutes)
+  // The merge endpoint as specified (LYT-58): GitHub without a source segment.
+  .route('/repos/:owner/:repo/pr/:pr_number', mergeRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewGenerateRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewGroupRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewProgressRoutes);
