@@ -17,7 +17,7 @@
     "postgres": "^4.1.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.17",
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "catalog:",
     "drizzle-kit": "^0.31.11",
     "typescript": "catalog:",
