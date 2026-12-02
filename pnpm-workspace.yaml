@@ -7,10 +7,10 @@ onlyBuiltDependencies:
   - keytar
 
 catalog:
-  '@biomejs/biome': ^2.6.8
+  '@biomejs/biome': ^2.6.9
   '@hono/node-server': ^1.13.7
   '@types/node': ^24.0.0
-  hono: ^4.13.19
+  hono: ^4.13.23
   tsdown: ^0.23.7
   tsx: ^4.23.15
   typescript: ^7.0.2
