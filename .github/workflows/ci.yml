@@ -49,7 +49,7 @@ jobs:
       # external account or infra. Swap for Vercel Remote Cache / S3 later by
       # replacing this step; nothing else changes.
       - name: Set up Turbo remote cache
-        uses: rharkor/caching-for-turbo@v2.5.2
+        uses: rharkor/caching-for-turbo@v2.5.4
 
       - name: Resolve affected base
         id: affected
