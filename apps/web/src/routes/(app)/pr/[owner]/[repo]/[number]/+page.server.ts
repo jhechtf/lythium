@@ -1,0 +1,46 @@
+import type { StackDiffResponse } from '@lythium/api/types';
+import { error } from '@sveltejs/kit';
+import { expireSession, requireToken } from '#lib/server/session.ts';
+import { dev } from '$app/env';
+import { API_URL } from '$app/env/private';
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
+  // Before anything else: a signed-out visit never reaches the API.
+  const token = requireToken(cookies, url);
+
+  const { owner, repo, number } = params;
+
+  let res: Response;
+  try {
+    res = await fetch(
+      `${API_URL}/repos/github/${owner}/${repo}/pr/${number}/diff`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+  } catch {
+    error(502, 'Failed to load diff data');
+  }
+
+  if (!res.ok) {
+    // The API answers 401 only when GitHub rejects the token itself.
+    if (res.status === 401) expireSession(cookies, url, !dev);
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 403)
+      error(403, 'GitHub denied access to this pull request.');
+    if (res.status === 404) error(404, body.error ?? 'PR not found');
+    if (res.status === 429)
+      error(429, 'GitHub rate limit hit — try again later');
+    error(502, 'Failed to load diff data');
+  }
+
+  const data: StackDiffResponse = await res.json();
+
+  return {
+    owner,
+    repo,
+    number: parseInt(number, 10),
+    stack: data.stack,
+  };
+};
