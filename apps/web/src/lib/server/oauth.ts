@@ -143,6 +143,8 @@ export async function completeLogin(
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${body.access_token}`,
+        // GitHub answers 403 without one, and Workers (unlike Node) send none.
+        'User-Agent': 'lythium-web',
       },
     });
     if (userRes.status === 401 || userRes.status === 403) {

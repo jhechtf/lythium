@@ -126,6 +126,9 @@ describe('fetchViewer', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(
       'Bearer gho_tok',
     );
+    expect((init.headers as Record<string, string>)['User-Agent']).toBe(
+      'lythium-web',
+    );
   });
 
   it.each([null, '', '   '])(
