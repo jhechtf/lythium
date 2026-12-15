@@ -105,7 +105,6 @@ function fakeCommentsGithub(
     lastEditedAt: null,
     state: reviewOf(c.review)?.state === 'PENDING' ? 'PENDING' : 'SUBMITTED',
     url: `https://github.com/o/r/pull/7#discussion_${c.id}`,
-    diffHunk: '@@ -1,3 +1,3 @@',
     viewerDidAuthor: c.user === viewer,
     viewerCanUpdate: c.user === viewer,
     viewerCanDelete: c.user === viewer,
@@ -140,6 +139,11 @@ function fakeCommentsGithub(
     isOutdated: t.line === null,
     isResolved: false,
     viewerCanReply: true,
+    root: {
+      nodes: threadComments(t, viewer)
+        .slice(0, 1)
+        .map(() => ({ diffHunk: '@@ -1,3 +1,3 @@' })),
+    },
     ...(withComments && {
       comments: page(
         threadComments(t, viewer).map((c) => commentNode(c, viewer)),
@@ -718,6 +722,39 @@ describe('GET …/review-comments', () => {
     ]);
   });
 
+  it('reads the extra reply pages of long threads in parallel', async () => {
+    const base = published();
+    const threads: FakeThread[] = ['PRRT_A', 'PRRT_B'].map((id, i) => ({
+      ...base.threads[0],
+      id,
+      line: i + 1,
+    }));
+    const comments: FakeComment[] = threads.flatMap((t) =>
+      Array.from({ length: 250 }, (_, i) => ({
+        ...base.comments[0],
+        id: `${t.id}_c${i}`,
+        thread: t.id,
+        replyTo: i === 0 ? null : `${t.id}_c0`,
+      })),
+    );
+    const { ops } = fakeCommentsGithub({
+      reviews: base.reviews,
+      threads,
+      comments,
+    });
+    const { out } = await list();
+    expect(out.truncated).toBe(false);
+    expect(out.files[0].threads.map((t) => t.comments.length)).toEqual([
+      250, 250,
+    ]);
+    const reads = ops
+      .filter((o) => o.op === 'ThreadComments')
+      .map((o) => o.variables.id);
+    expect(reads).toHaveLength(4);
+    // Both threads' second pages are requested before either third page.
+    expect(new Set(reads.slice(0, 2))).toEqual(new Set(['PRRT_A', 'PRRT_B']));
+  });
+
   it('marks the list truncated when a thread has more replies than it reads', async () => {
     const base = published();
     const replies = Array.from(
@@ -826,6 +863,7 @@ describe('POST …/review-comments', () => {
       line: 12,
       side: 'RIGHT',
       startLine: null,
+      diffHunk: '@@ -1,3 +1,3 @@',
       pending: true,
     });
     expect(out.thread.comments).toEqual([

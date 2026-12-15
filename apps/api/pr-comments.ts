@@ -148,7 +148,6 @@ fragment CommentFields on PullRequestReviewComment {
   lastEditedAt
   state
   url
-  diffHunk
   viewerDidAuthor
   viewerCanUpdate
   viewerCanDelete
@@ -178,6 +177,10 @@ fragment ThreadFields on PullRequestReviewThread {
   viewerCanReply
 }`;
 
+// The thread's hunk, read once from its root comment rather than repeated on
+// every reply.
+const THREAD_ROOT = `root: comments(first: 1) { nodes { diffHunk } }`;
+
 // Pending reviews are visible only to their author, and GitHub allows one
 // per user per PR; `viewerDidAuthor` is checked anyway.
 const PENDING_FIELDS = `
@@ -203,6 +206,7 @@ query ReviewThreads($owner: String!, $name: String!, $number: Int!, $after: Stri
         pageInfo { hasNextPage endCursor }
         nodes {
           ...ThreadFields
+          ${THREAD_ROOT}
           comments(first: 100) {
             pageInfo { hasNextPage endCursor }
             nodes { ...CommentFields }
@@ -254,6 +258,7 @@ mutation AddThread($input: AddPullRequestReviewThreadInput!) {
   addPullRequestReviewThread(input: $input) {
     thread {
       ...ThreadFields
+      ${THREAD_ROOT}
       comments(first: 1) { nodes { ...CommentFields } }
     }
   }
@@ -303,7 +308,6 @@ interface GqlComment {
   lastEditedAt: string | null;
   state: string;
   url: string | null;
-  diffHunk: string | null;
   viewerDidAuthor: boolean;
   viewerCanUpdate: boolean;
   viewerCanDelete: boolean;
@@ -334,6 +338,7 @@ interface GqlThread {
   isOutdated: boolean;
   isResolved: boolean;
   viewerCanReply: boolean;
+  root?: { nodes: ({ diffHunk: string | null } | null)[] } | null;
   comments: GqlCommentPage;
 }
 
@@ -392,7 +397,7 @@ export function toThread(t: GqlThread, comments: GqlComment[]): ReviewThread {
     isOutdated: t.isOutdated,
     isResolved: t.isResolved,
     viewerCanReply: t.viewerCanReply,
-    diffHunk: root?.diffHunk ?? null,
+    diffHunk: t.root?.nodes[0]?.diffHunk ?? null,
     pending: root?.state === 'PENDING',
     comments: comments.map(toComment),
   };
@@ -695,11 +700,16 @@ export const reviewCommentRoutes = new Hono()
       // A partial read (errors next to data) would silently drop threads.
       if (res.errors.length > 0) truncated = true;
       pr ??= found;
-      for (const thread of nodesOf(found.reviewThreads.nodes)) {
-        const all = await readAllComments(t, thread.id, thread.comments);
+      const pageThreads = nodesOf(found.reviewThreads.nodes);
+      const pageComments = await Promise.all(
+        pageThreads.map((thread) =>
+          readAllComments(t, thread.id, thread.comments),
+        ),
+      );
+      for (const [i, all] of pageComments.entries()) {
         if (!all.ok) return upstreamError(c, all.result, t.prNumber);
         if (all.truncated) truncated = true;
-        threads.push(toThread(thread, all.comments));
+        threads.push(toThread(pageThreads[i], all.comments));
       }
       const info = found.reviewThreads.pageInfo;
       if (!info.hasNextPage) break;
