@@ -19,8 +19,12 @@
       "name": "lythium-github-app-staging",
       // Public so GitHub can reach it; every delivery's signature is verified.
       "workers_dev": true,
-      "preview_urls": false
-      // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<staging Hyperdrive id>" }]
+      "preview_urls": false,
+      // lythium-staging: Neon `staging` branch, query caching off so reads see
+      // the latest writes.
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "db8f5b02fc3649319bbf8540050edc32" }
+      ]
     }
   }
 }

@@ -22,8 +22,12 @@
       "vars": {
         // AI clustering off in staging: grouping falls back to directories, $0.
         "CLUSTER_PROVIDER": "none"
-      }
-      // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<staging Hyperdrive id>" }]
+      },
+      // lythium-staging: Neon `staging` branch, query caching off so reads see
+      // the latest writes.
+      "hyperdrive": [
+        { "binding": "HYPERDRIVE", "id": "db8f5b02fc3649319bbf8540050edc32" }
+      ]
     }
   }
 }
