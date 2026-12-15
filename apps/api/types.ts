@@ -217,6 +217,148 @@ export type SubmitReviewErrorCode =
   | 'rejected';
 
 // ---------------------------------------------------------------------------
+// Review comments (LYT-56)
+// ---------------------------------------------------------------------------
+
+/** Which side of the diff a line is on: `LEFT` is the base, `RIGHT` the head. */
+export type DiffSide = 'LEFT' | 'RIGHT';
+
+export interface ReviewCommentAuthor {
+  login: string;
+  /** GitHub numeric user id; null for actors without one. */
+  id: number | null;
+  avatarUrl: string | null;
+}
+
+/**
+ * One inline review comment. `id` is GitHub's node id (stable; use it to
+ * edit or delete). Pending comments are visible only to their author.
+ */
+export interface ReviewComment {
+  id: string;
+  /** Null when the author's account was deleted. */
+  author: ReviewCommentAuthor | null;
+  /** Markdown. */
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+  lastEditedAt: string | null;
+  /** In the caller's pending review: published only by Finish Review. */
+  pending: boolean;
+  /** Node id of the review holding the comment. */
+  reviewId: string | null;
+  /** Node id of the comment this one replies to. */
+  replyToId: string | null;
+  htmlUrl: string | null;
+  viewerDidAuthor: boolean;
+  viewerCanUpdate: boolean;
+  viewerCanDelete: boolean;
+}
+
+/**
+ * A review thread: a root comment on a line or line range, and its replies
+ * (oldest first). Lines are file line numbers on `side` (`startLine`/
+ * `startSide` for a range). `line` is null when the thread is outdated;
+ * `originalLine` is where it was made.
+ */
+export interface ReviewThread {
+  /** GitHub's node id; reply with `POST …/review-threads/:id/replies`. */
+  id: string;
+  path: string;
+  side: DiffSide;
+  line: number | null;
+  startSide: DiffSide | null;
+  startLine: number | null;
+  originalLine: number | null;
+  originalStartLine: number | null;
+  subjectType: 'LINE' | 'FILE';
+  isOutdated: boolean;
+  isResolved: boolean;
+  viewerCanReply: boolean;
+  /** The diff excerpt the root comment was made on. */
+  diffHunk: string | null;
+  /** The root comment is in the caller's pending review. */
+  pending: boolean;
+  comments: ReviewComment[];
+}
+
+/** The caller's pending (draft) review; Finish Review publishes it. */
+export interface PendingReview {
+  id: string;
+  /** The commit it is attached to (fixed when it was started). */
+  commitId: string | null;
+  commentCount: number;
+}
+
+/** `GET …/review-comments`: threads grouped by file, then line. */
+export interface ReviewCommentsResponse {
+  headSha: string;
+  /** Files sorted by path; threads by line (outdated ones by original line). */
+  files: { path: string; threads: ReviewThread[] }[];
+  pendingReview: PendingReview | null;
+  /** True when GitHub had more threads or replies than were read. */
+  truncated: boolean;
+}
+
+/**
+ * `POST …/review-comments`: start a thread on a line (or `startLine`..`line`)
+ * in the caller's pending review. Nothing is published until Finish Review.
+ */
+export interface CreateReviewCommentRequest {
+  path: string;
+  line: number;
+  /** Default `RIGHT`. */
+  side?: DiffSide;
+  startLine?: number;
+  /** Default: `side`. */
+  startSide?: DiffSide;
+  body: string;
+  /** The head sha the reviewer looked at; a different head → 409 `stale_head`. */
+  commitId?: string;
+}
+
+export interface CreateReviewCommentResponse {
+  thread: ReviewThread;
+  pendingReview: PendingReview;
+}
+
+/** `POST …/review-threads/:thread_id/replies`, held in the pending review. */
+export interface ReplyReviewCommentRequest {
+  body: string;
+}
+
+export interface ReplyReviewCommentResponse {
+  threadId: string;
+  comment: ReviewComment;
+  pendingReview: PendingReview;
+}
+
+/** `PATCH …/review-comments/:comment_id`: the caller's own comments only. */
+export interface UpdateReviewCommentRequest {
+  body: string;
+}
+
+export interface UpdateReviewCommentResponse {
+  comment: ReviewComment;
+}
+
+/**
+ * `code` on a failed comment request, next to `error`:
+ * - `not_found` (404): no such comment or thread on this PR (or it is someone
+ *   else's pending comment, which only its author can see)
+ * - `not_author` (403): only the comment's author may edit or delete it
+ * - `stale_head` (409): `commitId` isn't the PR's head (`headSha` is), or the
+ *   caller's pending review is on an older commit (`pendingCommitId`); finish
+ *   that review before commenting on the new commits
+ * - `rejected` (422): GitHub refused the change; `error` is its reason
+ */
+export type ReviewCommentErrorCode =
+  | 'not_found'
+  | 'not_author'
+  | 'stale_head'
+  | 'rejected';
+
+// ---------------------------------------------------------------------------
 // Merging a PR (LYT-58)
 // ---------------------------------------------------------------------------
 

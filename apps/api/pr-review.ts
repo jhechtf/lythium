@@ -24,9 +24,9 @@ import type {
  *
  * If the caller has a pending (draft) review on the PR, that review is
  * submitted, with the comments it holds. Otherwise a new review is created
- * and submitted in one call. Whether review comments are held in a pending
- * review or posted immediately is the comments API's choice (LYT-56); this
- * route works either way.
+ * and submitted in one call. The comments API (LYT-56, `pr-comments.ts`)
+ * holds new comments and replies in the caller's pending review, so this is
+ * what publishes them.
  */
 
 const EVENTS: readonly ReviewEvent[] = [
