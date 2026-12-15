@@ -12,6 +12,7 @@ import {
   upstreamError,
 } from './github.ts';
 import { inboxRoutes } from './inbox.ts';
+import { reviewCommentRoutes } from './pr-comments.ts';
 import {
   buildPRDetails,
   type GithubCheckRun,
@@ -327,6 +328,7 @@ export const app = new Hono()
   })
   .route('/', inboxRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', submitReviewRoutes)
+  .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewCommentRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', mergeRoutes)
   // The merge endpoint as specified (LYT-58): GitHub without a source segment.
   .route('/repos/:owner/:repo/pr/:pr_number', mergeRoutes)

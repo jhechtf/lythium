@@ -26,6 +26,11 @@ GET /repos/:source/:owner/:repo/pr/:pr_number/diff
 GET /repos/:source/:owner/:repo/pr/:pr_number        # PR details + merge status (pr-details.ts)
 GET /repos/:source/:owner/:repo/pr/:pr_number/checks # CI state, counts and per-check detail (checks.ts)
 POST /repos/:source/:owner/:repo/pr/:pr_number/reviews # submit a review (pr-review.ts)
+GET    /repos/:source/:owner/:repo/pr/:pr_number/review-comments              # threads by file/line (pr-comments.ts)
+POST   /repos/:source/:owner/:repo/pr/:pr_number/review-comments              # new thread, held in the pending review
+POST   /repos/:source/:owner/:repo/pr/:pr_number/review-threads/:id/replies   # reply, held in the pending review
+PATCH  /repos/:source/:owner/:repo/pr/:pr_number/review-comments/:id          # edit own comment
+DELETE /repos/:source/:owner/:repo/pr/:pr_number/review-comments/:id          # delete own comment
 POST /repos/:source/:owner/:repo/pr/:pr_number/merge   # merge one PR (pr-merge.ts)
 POST /repos/:owner/:repo/pr/:pr_number/merge           # same, source-less = GitHub
 GET /inbox                                           # PRs awaiting my review (inbox.ts)
@@ -113,11 +118,24 @@ Guided review needs state GitHub doesn't hold: review groups, which groups a rev
 
 `POST …/reviews` `{ event, body?, commitId? }` (`SubmitReviewRequest`) submits a review and returns `SubmitReviewResponse`. No database.
 
-- **Pending reviews**: if the caller has a pending review on the PR (`GET …/reviews` shows a user only their own), it is submitted via `POST …/reviews/{id}/events` with its comments (`fromPending: true`). Otherwise one call to `POST …/reviews` creates and submits a review. So the route works whether the comments API (LYT-56) holds comments in a pending review or posts them immediately.
+- **Pending reviews**: if the caller has a pending review on the PR (`GET …/reviews` shows a user only their own), it is submitted via `POST …/reviews/{id}/events` with its comments (`fromPending: true`). Otherwise one call to `POST …/reviews` creates and submits a review. The comments API (LYT-56) holds new comments and replies in that pending review, so this is what publishes them.
 - **Pinned commit**: a new review is created with `commit_id` set to the head sha `resolvePR` just read. `commitId` in the request is the head the reviewer looked at; if the PR has moved since, the route answers **409** `stale_head` with the current `headSha` instead of approving code the reviewer hasn't seen. Resending without `commitId` reviews the current head. A pending review stays on the commit it was started on (submitting it can't move it), so when the caller's pending review isn't on the current head (or has no `commit_id`), APPROVE and REQUEST_CHANGES also answer 409 `stale_head`, with `pendingCommitId`. Only COMMENT may publish it; its inline comments then show as outdated, as on GitHub. Without this, a reviewer who started a pending review before a push could approve the old commit.
 - **Errors** carry a `code` (`SubmitReviewErrorCode`): `own_pr` (422; checked locally from `resolvePR`'s author id vs `fetchViewer`, and also recognized in GitHub's 422 message), `body_required` (400; REQUEST_CHANGES and COMMENT need a summary unless a pending review is being submitted), `stale_head` (409; `commitId` behind the head, or a pending review on an older commit), `rejected` (any other GitHub 422, with GitHub's reason from `githubErrorMessage`). Other failures go through `upstreamError`, so a token without permission to review gets 403.
 - **Writes** use `githubPost` in `github.ts` (same never-throws contract as `githubFetch`). A timeout (504) doesn't mean the review wasn't submitted; nothing retries it.
 - Body ≤ 65,536 characters (GitHub's limit); request body capped at 1 MB.
+
+# Review comments (LYT-56)
+
+Inline review comments, in `pr-comments.ts`. Caller token only; no database. All GitHub calls are GraphQL (`githubGraphQL`, 10s timeout); the documents are checked against GitHub's public schema.
+
+- **Held until Finish Review**: new threads and replies go into the caller's pending review and are published only by `POST …/reviews` (LYT-57), which submits that review. Nothing here publishes a comment immediately. GitHub's REST API can't add a comment to an existing pending review (its comment and reply endpoints publish at once), hence GraphQL: `addPullRequestReview` without an event (→ pending, `commitOID` pinned to the head just read) when the caller has none, then `addPullRequestReviewThread` / `addPullRequestReviewThreadReply` with that review's id. If starting the review fails because a concurrent request just started one (GitHub allows one per user per PR), that one is used. If the first comment of a review this request started is refused, the empty review is deleted again.
+- **Visibility**: pending reviews and their comments are visible only to their author (GitHub's rule; nothing is cached), so the list shows the caller's drafts to the caller alone. `pending` marks them.
+- **Ids** are GitHub node ids (`PRRT_…` threads, `PRRC_…` comments), stable across edits. Every id in a request is looked up with the caller's token in the same GraphQL call that reads the PR, and must belong to it (`pullRequest.id` matches): an id from another PR, the wrong kind of id, or someone else's pending comment is 404 `not_found`. Malformed ids are 404 without a GitHub call.
+- **Own comments only**: edit and delete need `viewerDidAuthor` (403 `not_author` otherwise), though GitHub lets repo admins delete others' comments. Published and pending comments can both be edited or deleted. Deleting the last comment of a pending review with no summary also deletes the review, so Finish Review doesn't try to submit an empty draft.
+- **Stale head**: a new thread's lines are read against the pending review's commit, so creating one answers 409 `stale_head` (with `headSha`, and `pendingCommitId`) when `commitId` isn't the head or the caller's pending review is on an older commit. Finish that review first (LYT-57 lets only COMMENT publish it). Replies pick no lines, so they're allowed either way.
+- **Ranges**: `startLine`/`startSide` .. `line`/`side` (default `RIGHT`). On one side `startLine` ≤ `line` (equal → a single-line comment); across sides only `LEFT` → `RIGHT`. GitHub checks the lines are in the diff (→ 422 `rejected` with its reason).
+- **List**: threads 100 per page and each thread's first 100 comments in one query; longer threads are paged with `node(id)`. Caps: `MAX_THREAD_PAGES` (30) × 100 threads and `MAX_COMMENT_PAGES` (10) extra comment pages per thread; past them, or with GraphQL errors next to data, `truncated: true`. Grouped by path, then line (outdated threads by `originalLine`), range start, side (LEFT first), and creation time.
+- **Errors**: HTTP failures go through `upstreamError` (401, 404, 429 with `Retry-After`, 504, else 502). A read without the PR maps GraphQL `FORBIDDEN` → 403 and `NOT_FOUND` → 404. A refused mutation (null payload) maps `NOT_FOUND` → 404 `not_found`, `FORBIDDEN` → 403, anything else → 422 `rejected` with GitHub's message. Body ≤ 65,536 characters (as reviews); request body capped at 1 MB.
 
 # Merging a PR (LYT-58)
 
@@ -132,7 +150,7 @@ Migrations: `pnpm --filter @lythium/db generate` after a schema change, `DB_URL=
 
 # Types contract
 
-`types.ts` (`GitHubRef`, `DiffFile`, `StackPR`, `StackDiff`, `StackItem`, `StackDiffResponse`, and the guided-review request/response types such as `ReviewGroup`, `ReviewGroupsResponse` `ReviewProgressResponse` and `GenerateGroupsResponse`) is imported by the web app as `@lythium/api/types` (see `package.json` `exports`). Any change to these shapes is a breaking change for `apps/web` — update both sides together.
+`types.ts` (`GitHubRef`, `DiffFile`, `StackPR`, `StackDiff`, `StackItem`, `StackDiffResponse`, and the guided-review request/response types such as `ReviewGroup`, `ReviewGroupsResponse` `ReviewProgressResponse` and `GenerateGroupsResponse`, and the review comment types such as `ReviewThread`, `ReviewComment` and `ReviewCommentsResponse`) is imported by the web app as `@lythium/api/types` (see `package.json` `exports`). Any change to these shapes is a breaking change for `apps/web` — update both sides together.
 
 # Review inbox (LYT-59)
 
