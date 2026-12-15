@@ -2,6 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { load } from './+page.server';
 
+vi.mock('$app/env', () => ({ dev: false }));
 vi.mock('$app/env/private', () => ({ API_URL: 'http://api.test' }));
 
 const inbox = {
@@ -16,30 +17,55 @@ const inbox = {
   complete: true,
 };
 
-const run = (search: string, fetch: typeof globalThis.fetch, token?: string) =>
+const cookies = { get: vi.fn(), delete: vi.fn() };
+
+const run = (
+  search: string,
+  fetch: typeof globalThis.fetch,
+  token?: string,
+) => {
+  cookies.get.mockReturnValue(token);
   // biome-ignore lint/suspicious/noExplicitAny: partial load event
-  (load as any)({
+  return (load as any)({
     url: new URL(`http://web.test/${search}`),
-    cookies: { get: () => token },
+    cookies,
     fetch,
   });
+};
 
 const reply = (status: number, body: unknown = {}, headers = {}) =>
   vi.fn(async () => Response.json(body, { status, headers }));
 
 describe('inbox load', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    cookies.delete.mockClear();
+  });
 
-  it('redirects to OAuth with a relative return path when signed out', async () => {
+  it('redirects to sign in with the exact return path when signed out', async () => {
     const fetch = reply(200);
-    const err = await run('?status=approved&page=2', fetch).catch(
+    const err = await run('?status=approved&q=a+b&page=2', fetch).catch(
       (e: unknown) => e as { location: string },
     );
     expect(isRedirect(err)).toBe(true);
     expect(err.location).toBe(
-      `/auth/github/login?redirectTo=${encodeURIComponent('/?status=approved&page=2')}`,
+      `/login?redirectTo=${encodeURIComponent('/?status=approved&q=a+b&page=2')}`,
     );
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('clears an expired session and sends the user to sign in', async () => {
+    const err = await run('?status=open', reply(401), 'old').catch(
+      (e: unknown) => e as { location: string },
+    );
+    expect(isRedirect(err)).toBe(true);
+    expect(err.location).toBe(
+      `/login?redirectTo=${encodeURIComponent('/?status=open')}&reason=expired`,
+    );
+    expect(cookies.delete).toHaveBeenCalledWith(
+      'token',
+      expect.objectContaining({ path: '/' }),
+    );
   });
 
   it('forwards defaults and the bearer token only', async () => {
@@ -92,7 +118,6 @@ describe('inbox load', () => {
   });
 
   it.each([
-    [401, 'auth'],
     [403, 'auth'],
     [502, 'unavailable'],
     [504, 'unavailable'],

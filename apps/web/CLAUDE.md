@@ -31,9 +31,13 @@ GitHub OAuth via `octokit`'s `OAuthApp` (`src/lib/server/octokit.ts`), configure
 
 Login is `GET /auth/github/login?redirectTo=/path` (sets single-use `oauth_state` + `oauth_return` cookies, redirects to GitHub) then `GET /auth/github/callback` (verifies state, exchanges the code, checks `GET /user`, sets the `token` cookie, redirects to the relative return path; failures use SvelteKit `error()`). All logic lives in `src/lib/server/oauth.ts` and is unit-tested in `oauth.spec.ts`.
 
+Signed-out visits to protected pages redirect to the public sign-in page `/login?redirectTo=<path+query>` (its "Login with GitHub" button starts the flow above). `POST /logout` clears the `token` cookie and redirects to `/login`; it does not revoke the GitHub authorization. Session helpers (`requireToken`, `expireSession`, `fetchViewer`, `returnTarget`) live in `src/lib/server/session.ts`.
+
 The user's access token lives in a `token` cookie (`HttpOnly`, `SameSite=Lax`, `Secure` outside dev). `src/hooks.server.ts` reads it on **every** request and constructs a per-request `Octokit` on `event.locals.octokit` (typed in `src/app.d.ts`). Server load functions use either `locals.octokit` (for GitHub calls) or read the `token` cookie directly to call the Lythium API with a `Bearer` header.
 
 # Routes
+
+Protected pages live in the `(app)` route group. Its `+layout.server.ts` sets `cache-control: private, no-store`, redirects signed-out visits, and loads the GitHub account (name/login/avatar only) for the app header; each protected `+page.server.ts` also calls `requireToken` before fetching, because layout and page loads run in parallel. An API/GitHub 401 means the session is over (`expireSession` clears the cookie and redirects with `reason=expired`); 403/429/5xx are surfaced as errors without signing out. `/login` and `/logout` are outside the group.
 
 - `/pr/[owner]/[repo]/[number]` — the stacked-diff view. `+page.server.ts` calls `${API_URL}/repos/github/{owner}/{repo}/pr/{number}/diff` (source hard-coded to `github` for now), mapping API 401/404/429/other to SvelteKit `error()`. `+page.svelte` renders a `FileTree`, a card + `DiffViewer` per PR in the stack, and a stack sidebar.
 - Response types come from the API package: `import type { StackDiffResponse } from '@lythium/api/types'`.
@@ -52,7 +56,7 @@ Import components via the `#components/*` subpath import (e.g. `#components/toas
 
 Shared reactive singletons follow a "module-level rune container" pattern — e.g. `command/command.svelte.ts` exports a `CommandRegistry` backed by `SvelteMap` + `$derived`; `toast/toastState.svelte.ts` exports a `SvelteSet` of toasts with a `registerToast` that returns a disposer. New global UI state should follow the same shape.
 
-The root `+layout.svelte` mounts `<Command>` (command palette), `<ToastPortal>`, and `<Rail>` around the routed `children`.
+The root `+layout.svelte` mounts `<Command>` (command palette) and `<ToastPortal>`; `(app)/+layout.svelte` adds `<Rail>` and `<AppHeader>` around signed-in pages.
 
 Key deps: `lucide-svelte` (icons), `cva` (variant classes), `diff2html` + `highlight.js` (diff rendering), `arktype` (runtime validation), `runed` (Svelte utilities).
 

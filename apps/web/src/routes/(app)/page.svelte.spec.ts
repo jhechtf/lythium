@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { parseInboxQuery } from '#lib/inbox.ts';
-import '../app.css';
+import '../../app.css';
 import Page from './+page.svelte';
 
 type Data = ComponentProps<typeof Page>['data'];

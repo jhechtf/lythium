@@ -1,11 +1,11 @@
 import type { InboxResponse } from '@lythium/api/types';
-import { redirect } from '@sveltejs/kit';
 import {
   type InboxFailure,
   inboxApiParams,
-  inboxHref,
   parseInboxQuery,
 } from '#lib/inbox.ts';
+import { expireSession, requireToken } from '#lib/server/session.ts';
+import { dev } from '$app/env';
 import { API_URL } from '$app/env/private';
 import type { PageServerLoad } from './$types';
 
@@ -20,12 +20,9 @@ async function apiMessage(res: Response): Promise<string | null> {
 }
 
 export const load: PageServerLoad = async ({ url, cookies, fetch }) => {
+  // Before anything else: a signed-out visit never reaches the API.
+  const token = requireToken(cookies, url);
   const query = parseInboxQuery(url.searchParams);
-  const token = cookies.get('token');
-  if (!token) {
-    const back = inboxHref(query, { page: query.page });
-    redirect(302, `/auth/github/login?redirectTo=${encodeURIComponent(back)}`);
-  }
 
   const fail = (failure: InboxFailure) => ({
     query,
@@ -50,10 +47,13 @@ export const load: PageServerLoad = async ({ url, cookies, fetch }) => {
     return { query, inbox, failure: null };
   }
 
-  if (res.status === 401 || res.status === 403) {
+  // The API answers 401 only when GitHub rejects the token itself.
+  if (res.status === 401) expireSession(cookies, url, !dev);
+  if (res.status === 403) {
     return fail({
       kind: 'auth',
-      message: 'Your GitHub session has expired. Sign in again to continue.',
+      message:
+        'GitHub denied access to your review requests. Check the app can access your organizations, then sign in again.',
     });
   }
   if (res.status === 400) {
