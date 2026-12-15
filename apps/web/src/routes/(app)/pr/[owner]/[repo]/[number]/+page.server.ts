@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
   let res: Response;
   try {
     res = await fetch(
-      `${API_URL}/repos/github/${owner}/${repo}/pr/${number}/diff`,
+      `${API_URL}/repos/github/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pr/${encodeURIComponent(number)}/diff`,
       {
         headers: { Authorization: `Bearer ${token}` },
       },
