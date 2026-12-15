@@ -14,9 +14,10 @@
   "env": {
     "staging": {
       "name": "lythium-web-staging",
-      // Staging is private. Keep this false until Cloudflare Access protects
-      // this Worker; only then turn it on.
-      "workers_dev": false,
+      // Staging is private: the Cloudflare Access application "Lythium staging
+      // (web)" covers this hostname. Don't add other URLs (custom domains,
+      // preview URLs) without covering them in Access too.
+      "workers_dev": true,
       "preview_urls": false,
       // The API has no public URL; see handleFetch in src/hooks.server.ts.
       "services": [{ "binding": "API", "service": "lythium-api-staging" }],
