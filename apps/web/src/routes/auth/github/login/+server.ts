@@ -22,5 +22,7 @@ export const GET = ({ url, cookies }) => {
     options,
   );
 
-  redirect(302, buildAuthorizeUrl(GITHUB_APP_CLIENT_ID, state));
+  redirect(302, buildAuthorizeUrl(GITHUB_APP_CLIENT_ID, state), {
+    external: ['https://github.com'],
+  });
 };
