@@ -2,6 +2,7 @@ import { cancel, isCancel, outro, select } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
 import { currentBranch } from '../git.ts';
+import { recordBases } from '../restack.ts';
 import { LyError, type LyStore, load, save } from '../store.ts';
 
 program
@@ -54,6 +55,7 @@ program
 
     const parent = choice as string;
     store.branches[branch] = { parent };
+    recordBases(store, [branch]);
     save(store);
 
     outro(

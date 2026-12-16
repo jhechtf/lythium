@@ -14,6 +14,8 @@ import { gitCommonDir } from './git.ts';
 
 export interface BranchMeta {
   parent: string;
+  /** Parent tip this branch was last stacked on; absent in older stores. */
+  base?: string;
   prNumber?: number;
   prUrl?: string;
 }
@@ -91,6 +93,7 @@ function isBranchMeta(v: unknown): v is BranchMeta {
   if (typeof v !== 'object' || v === null) return false;
   const m = v as Partial<BranchMeta>;
   if (typeof m.parent !== 'string') return false;
+  if (m.base !== undefined && typeof m.base !== 'string') return false;
   if (m.prNumber !== undefined && typeof m.prNumber !== 'number') return false;
   if (m.prUrl !== undefined && typeof m.prUrl !== 'string') return false;
   return true;

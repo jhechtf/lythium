@@ -1,7 +1,8 @@
 import { outro } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
-import { checkout, currentBranch, forceRebase } from '../git.ts';
+import { checkout, currentBranch } from '../git.ts';
+import { recordBases, restackBranches } from '../restack.ts';
 import { getAllDescendants } from '../stack.ts';
 import { LyError, type LyStore, load, save } from '../store.ts';
 import { guardBranchesAvailable } from '../worktree.ts';
@@ -52,10 +53,17 @@ program
     guardBranchesAvailable(toRestack);
 
     console.log(pc.dim(`Restacking ${toRestack.length} branch(es)...`));
-    for (const b of toRestack) {
-      const parent = store.branches[b].parent;
-      console.log(pc.dim(`  ${b} → rebased on ${parent}`));
-      forceRebase(b, parent, origin);
+    try {
+      recordBases(store, toRestack);
+      restackBranches(
+        store,
+        toRestack,
+        origin,
+        opts.all ? 'ly restack --all' : 'ly restack',
+      );
+    } catch (e) {
+      console.error(pc.red(e instanceof LyError ? e.message : String(e)));
+      process.exit(1);
     }
 
     checkout(origin);
