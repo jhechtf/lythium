@@ -1,4 +1,8 @@
-import type { StackDiffResponse } from '@lythium/api/types';
+import type {
+  PRChecksResponse,
+  PRDetailsResponse,
+  StackDiffResponse,
+} from '@lythium/api/types';
 import { error } from '@sveltejs/kit';
 import { expireSession, requireToken } from '#lib/server/session.ts';
 import { dev } from '$app/env';
@@ -11,14 +15,23 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
 
   const { owner, repo, number } = params;
 
+  const base = `${API_URL}/repos/github/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pr/${encodeURIComponent(number)}`;
+  const init = { headers: { Authorization: `Bearer ${token}` } };
+
+  // The side panel is extra: it streams in after the diff, and a failure
+  // leaves a gap there instead of failing the page.
+  const optional = async <T>(path: string): Promise<T | null> => {
+    try {
+      const res = await fetch(`${base}${path}`, init);
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  };
+
   let res: Response;
   try {
-    res = await fetch(
-      `${API_URL}/repos/github/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pr/${encodeURIComponent(number)}/diff`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    );
+    res = await fetch(`${base}/diff`, init);
   } catch {
     error(502, 'Failed to load diff data');
   }
@@ -42,5 +55,7 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
     repo,
     number: parseInt(number, 10),
     stack: data.stack,
+    details: optional<PRDetailsResponse>(''),
+    checks: optional<PRChecksResponse>('/checks'),
   };
 };

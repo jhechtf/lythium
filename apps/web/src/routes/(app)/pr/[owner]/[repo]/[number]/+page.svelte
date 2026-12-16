@@ -1,5 +1,6 @@
 <script lang="ts">
   import DiffStats from '#components/diffStats/diffStats.svelte';
+  import PrInfoPanel from '#components/prInfoPanel/prInfoPanel.svelte';
   import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
   import { diffTotals } from '#lib/review/fileTree.ts';
 
@@ -58,7 +59,10 @@
 
   <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
   {#key data.number}
-    <ReviewWorkspace {files} />
+    <div class="layout">
+      <ReviewWorkspace {files} />
+      <PrInfoPanel details={data.details} checks={data.checks} />
+    </div>
   {/key}
 </div>
 
@@ -72,6 +76,12 @@
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
+    min-width: 0;
+  }
+
+  .layout {
+    display: flex;
+    flex: 1 1 0;
     min-width: 0;
   }
 

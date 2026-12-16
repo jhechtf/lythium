@@ -32,7 +32,15 @@ const stackItem = (number: number, filename: string): StackItem => ({
 
 const props = (number: number, stack: StackItem[]) =>
   ({
-    data: { owner: 'acme', repo: 'web', number, stack, viewer: null },
+    data: {
+      owner: 'acme',
+      repo: 'web',
+      number,
+      stack,
+      viewer: null,
+      details: Promise.resolve(null),
+      checks: Promise.resolve(null),
+    },
   }) as unknown as ComponentProps<typeof Page>;
 
 const stack = [stackItem(7, 'parent.ts'), stackItem(8, 'child.ts')];
