@@ -26,7 +26,13 @@
       // lythium-staging: Neon `staging` branch, query caching off so reads see
       // the latest writes.
       "hyperdrive": [
-        { "binding": "HYPERDRIVE", "id": "db8f5b02fc3649319bbf8540050edc32" }
+        {
+          "binding": "HYPERDRIVE",
+          "id": "db8f5b02fc3649319bbf8540050edc32",
+          // Only for `dev:worker`: the docker-compose database. Override with
+          // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
+          "localConnectionString": "postgres://lythium:lythium@localhost:5432/lythium"
+        }
       ]
     }
   }
