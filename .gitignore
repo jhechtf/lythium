@@ -4,3 +4,5 @@ dist/
 *.pem
 .env*.local
 .env
+.wrangler
+.dev.vars*

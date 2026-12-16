@@ -10,7 +10,9 @@
     "build": "tsdown main.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "measure:inbox": "tsx scripts/measure-inbox.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy:staging": "wrangler deploy --env staging",
+    "dev:worker": "wrangler dev --env staging"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -24,6 +26,7 @@
     "tsdown": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
   }
 }

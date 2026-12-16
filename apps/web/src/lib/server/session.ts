@@ -84,6 +84,8 @@ export async function fetchViewer(
       headers: {
         Accept: 'application/vnd.github+json',
         Authorization: `Bearer ${token}`,
+        // GitHub answers 403 without one, and Workers (unlike Node) send none.
+        'User-Agent': 'lythium-web',
       },
     });
     if (res.status === 401) return { ok: false, kind: 'expired' };

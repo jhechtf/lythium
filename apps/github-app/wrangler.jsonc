@@ -1,0 +1,36 @@
+// Cloudflare Workers config for the GitHub App webhook service (LYT-84).
+// `main.ts` stays the Node entry (with the smee proxy for local development).
+// Deploy: `pnpm --filter @lythium/github-app deploy:staging`.
+// Secrets per environment (`wrangler secret put <NAME> --env staging`), never committed:
+//   GITHUB_APP_ID, GITHUB_WEBHOOK_SECRET,
+//   GITHUB_APP_PRIVATE_KEY (PKCS#8 PEM contents:
+//     openssl pkcs8 -topk8 -nocrypt -in app.pem | wrangler secret put GITHUB_APP_PRIVATE_KEY --env staging)
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lythium-github-app",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "staging": {
+      "name": "lythium-github-app-staging",
+      // Public so GitHub can reach it; every delivery's signature is verified.
+      "workers_dev": true,
+      "preview_urls": false,
+      // lythium-staging: Neon `staging` branch, query caching off so reads see
+      // the latest writes.
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "db8f5b02fc3649319bbf8540050edc32",
+          // Only for `dev:worker`: the docker-compose database. Override with
+          // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
+          "localConnectionString": "postgres://lythium:lythium@localhost:5432/lythium"
+        }
+      ]
+    }
+  }
+}

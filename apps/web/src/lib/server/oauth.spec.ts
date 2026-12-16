@@ -104,6 +104,7 @@ describe('completeLogin', () => {
     const [userUrl, userInit] = f.mock.calls[1];
     expect(userUrl).toBe('https://api.github.com/user');
     expect(userInit.headers.Authorization).toBe('Bearer gho_tok');
+    expect(userInit.headers['User-Agent']).toBe('lythium-web');
   });
 
   it('treats an invalid or expired code (HTTP 200 + error) as a 400', async () => {
