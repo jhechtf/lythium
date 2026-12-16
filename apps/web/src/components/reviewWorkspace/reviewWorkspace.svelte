@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { SearchIcon } from 'lucide-svelte';
+  import { Debounced } from 'runed';
   import { tick } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import DiffCard, {
@@ -24,12 +25,14 @@
   let { files }: ReviewWorkspaceProps = $props();
 
   let query = $state('');
+  // Filtering mounts and unmounts whole diffs, so wait for a pause in typing.
+  const filter = new Debounced(() => query, 150);
   let selected = $state<string | null>(null);
   // Only files the reviewer opened or closed; the rest use the default. Kept
   // here, not in the cards, so filtering doesn't lose it.
   const toggled = new SvelteMap<string, boolean>();
 
-  const tree = $derived(buildFileTree(filterFiles(files, query)));
+  const tree = $derived(buildFileTree(filterFiles(files, filter.current)));
   const visible = $derived(filesInTreeOrder(tree));
 
   const anchor = (path: string) => `file-${path}`;
@@ -83,7 +86,7 @@
       <p class="empty">
         {files.length === 0
           ? 'This pull request has no changed files to show.'
-          : `No changed files match “${query.trim()}”.`}
+          : `No changed files match “${filter.current.trim()}”.`}
       </p>
     {/each}
   </section>
