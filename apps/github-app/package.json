@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "tsx watch main.ts",
     "build": "tsdown",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
@@ -19,6 +20,7 @@
     "smee-client": "^5.0.0",
     "tsdown": "catalog:",
     "tsx": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

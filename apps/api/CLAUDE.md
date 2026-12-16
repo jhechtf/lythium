@@ -80,6 +80,7 @@ Guided review needs state GitHub doesn't hold: review groups, which groups a rev
 - **Owner/repo casing**: GitHub names are case-insensitive, so `verifiedPR` lowercases `owner` and `repo`. Every spelling of a PR's URL then shares one set of groups, marks and one write lock.
 - **GitHub lookups**: `resolvePR` and `fetchViewer` use `githubFetch` with a 5s timeout (→ 504; network error → 502); a failure is a `FetchResult` to pass to `upstreamError`. `fetchViewer` caches the viewer for 60s, keyed by the SHA-256 of the token (never the raw token), max 1000 entries. Routes should run both lookups with `Promise.all`.
 - **No database required**: the API starts and serves the GitHub-backed routes without `DATABASE_URL`. The connection opens on first use (`getReviewDb`); guided-review routes use the `requireReviewDb` middleware, which answers 503 when it isn't set.
+- **Connections per runtime (LYT-85)**: `requireReviewDb` gets its database from a `ReviewDbSource`. On Node the default shares one pooled client (`getReviewDb`). On Cloudflare Workers a connection opened during one request can't be used by another, so the Workers entry calls `setReviewDbSource(perRequestReviewDb(…))`: each request opens one connection (`createRequestDb` in `@lythium/db`, meant to sit behind Hyperdrive) and closes it via `waitUntil` once the response is sent, even when the route throws. Never keep a request's `reviewDb` past its request (for example in a cache shared across requests).
 
 # Review groups (LYT-61)
 
