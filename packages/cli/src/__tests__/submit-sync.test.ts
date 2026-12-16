@@ -1,8 +1,7 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Conf from 'conf';
 import { describe, expect, it } from 'vitest';
 import { createTempRepo, createUninitializedRepo } from './helpers/repo.ts';
 
@@ -20,26 +19,18 @@ function isolatedEnv(dir: string): NodeJS.ProcessEnv {
   };
 }
 
-// Write a fake GitHub token into the isolated Conf store the CLI will read.
-// Constructs Conf under the same env the CLI subprocess gets, so env-paths
-// resolves to the identical config file regardless of platform.
+// Uses a child process because env-paths caches the home dir at import; in this
+// process Conf would overwrite the developer's real `ly` credentials on macOS.
 function stubToken(env: NodeJS.ProcessEnv, token = 'gho_testtoken'): void {
-  const keys = ['HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME'] as const;
-  const saved = keys.map((k) => [k, process.env[k]] as const);
-  try {
-    for (const k of keys) {
-      if (env[k] !== undefined) process.env[k] = env[k] as string;
-    }
-    new Conf<{ githubToken?: string }>({ projectName: 'lythium' }).set(
-      'githubToken',
-      token,
-    );
-  } finally {
-    for (const [k, v] of saved) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
+  const script = `
+    import Conf from 'conf';
+    new Conf({ projectName: 'lythium' }).set('githubToken', '${token}');
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: import.meta.dirname, // so `conf` resolves from this package
+    env,
+    stdio: 'pipe',
+  });
 }
 
 // ─── ly submit — error cases ─────────────────────────────────────────────────
