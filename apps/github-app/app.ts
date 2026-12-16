@@ -116,12 +116,24 @@ function githubApp(config: WebhookConfig, db: Database) {
 }
 
 export function createWebhookApp({ config, db }: WebhookAppOptions) {
+  // Node shares one database, so it builds the GitHub App once. Workers gets a
+  // new database, and so a new App, per request.
+  const apps = new WeakMap<Database, App>();
+  const appFor = (c: Context, database: Database) => {
+    let app = apps.get(database);
+    if (!app) {
+      app = githubApp(config(c), database);
+      apps.set(database, app);
+    }
+    return app;
+  };
+
   return new Hono()
     .get('/health', (c) => c.json({ ok: true }))
     .post('/webhook', async (c) => {
       const lease = db(c);
       try {
-        await githubApp(config(c), lease.db).webhooks.verifyAndReceive({
+        await appFor(c, lease.db).webhooks.verifyAndReceive({
           id: c.req.header('x-github-delivery') ?? '',
           name: c.req.header('x-github-event') as EmitterWebhookEventName,
           payload: await c.req.text(),
