@@ -40,9 +40,9 @@ describe('review load', () => {
   it('loads the stack with the bearer token', async () => {
     const fetch = reply(200, { stack: [] });
     const data = await run('', fetch, 'secret').result;
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://api.test/repos/github/acme/web/pr/7/diff');
-    expect(init.headers).toEqual({ Authorization: 'Bearer secret' });
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    const [, init] = calls.find(([url]) => url.endsWith('/diff')) ?? [];
+    expect(init?.headers).toEqual({ Authorization: 'Bearer secret' });
     expect(data).toMatchObject({
       owner: 'acme',
       repo: 'web',
@@ -61,9 +61,9 @@ describe('review load', () => {
     await expect(data.details).resolves.toEqual({ title: 'Refactor' });
     await expect(data.checks).resolves.toBeNull();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      'http://api.test/repos/github/acme/web/pr/7/diff',
       'http://api.test/repos/github/acme/web/pr/7',
       'http://api.test/repos/github/acme/web/pr/7/checks',
+      'http://api.test/repos/github/acme/web/pr/7/diff',
     ]);
   });
 

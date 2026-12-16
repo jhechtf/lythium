@@ -18,8 +18,9 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
   const base = `${API_URL}/repos/github/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pr/${encodeURIComponent(number)}`;
   const init = { headers: { Authorization: `Bearer ${token}` } };
 
-  // The side panel is extra: it streams in after the diff, and a failure
-  // leaves a gap there instead of failing the page.
+  // The side panel is extra: it streams in, and a failure leaves a
+  // gap there instead of failing the page. Started before the diff, the
+  // slowest request, so they run side by side.
   const optional = async <T>(path: string): Promise<T | null> => {
     try {
       const res = await fetch(`${base}${path}`, init);
@@ -28,6 +29,9 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
       return null;
     }
   };
+
+  const details = optional<PRDetailsResponse>('');
+  const checks = optional<PRChecksResponse>('/checks');
 
   let res: Response;
   try {
@@ -55,7 +59,7 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
     repo,
     number: parseInt(number, 10),
     stack: data.stack,
-    details: optional<PRDetailsResponse>(''),
-    checks: optional<PRChecksResponse>('/checks'),
+    details,
+    checks,
   };
 };

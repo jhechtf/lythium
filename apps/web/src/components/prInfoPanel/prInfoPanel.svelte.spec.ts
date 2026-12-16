@@ -85,6 +85,13 @@ describe('PrInfoPanel', () => {
       .toHaveAttribute('href', 'https://ci.test/1');
   });
 
+  it('never links a check to a script URL', async () => {
+    const url = 'javascript:alert(1)';
+    await show(details, { ...checks, checks: [{ ...checks.checks[0], url }] });
+    await expect.element(text('unit tests')).toBeVisible();
+    expect(document.querySelector('aside a')).toBeNull();
+  });
+
   it('says when nothing blocks the merge', async () => {
     await show({ ...details, merge: { mergeable: true, blocked_by: [] } });
     await expect.element(text('Ready to merge')).toBeVisible();

@@ -25,6 +25,9 @@
   let { details, checks }: PrInfoPanelProps = $props();
 
   let open = $state(true);
+
+  // Any CI integration can set a check's URL, so only link to web pages.
+  const isWebUrl = (url: string | null) => /^https?:\/\//i.test(url ?? '');
 </script>
 
 {#snippet status(tone: Tone, text: string)}
@@ -125,7 +128,7 @@
           <ul>
             {#each ci.checks as check, index (index)}
               <li class="row">
-                {#if check.url}
+                {#if isWebUrl(check.url)}
                   <a
                     class="name"
                     href={check.url}
