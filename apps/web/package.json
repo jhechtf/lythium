@@ -59,8 +59,6 @@
     "arktype": "^2.2.10",
     "class-variance-authority": "^0.7.1",
     "cva": "^0.0.0",
-    "diff2html": "^3.5.0",
-    "highlight.js": "^11.12.0",
     "lucide-svelte": "^0.554.0",
     "octokit": "^5.0.7",
     "runed": "^0.38.0"
