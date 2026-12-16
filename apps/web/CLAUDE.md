@@ -41,7 +41,7 @@ The user's access token lives in a `token` cookie (`HttpOnly`, `SameSite=Lax`, `
 
 Protected pages live in the `(app)` route group. Its `+layout.server.ts` sets `cache-control: private, no-store`, redirects signed-out visits, and loads the GitHub account (name/login/avatar only) for the app header; each protected `+page.server.ts` also calls `requireToken` before fetching, because layout and page loads run in parallel. An API/GitHub 401 means the session is over (`expireSession` clears the cookie and redirects with `reason=expired`); 403/429/5xx are surfaced as errors without signing out. `/login` and `/logout` are outside the group.
 
-- `/pr/[owner]/[repo]/[number]` — the stacked-diff view. `+page.server.ts` calls `${API_URL}/repos/github/{owner}/{repo}/pr/{number}/diff` (source hard-coded to `github` for now), mapping API 401/404/429/other to SvelteKit `error()`. `+page.svelte` renders a `FileTree`, a card + `DiffViewer` per PR in the stack, and a stack sidebar.
+- `/pr/[owner]/[repo]/[number]` — the stacked-diff view. `+page.server.ts` calls `${API_URL}/repos/github/{owner}/{repo}/pr/{number}/diff` (source hard-coded to `github` for now), mapping API 401/404/429/other to SvelteKit `error()`. `+page.svelte` shows the requested PR only: a top bar, links to the PRs below it in the stack, and `<ReviewWorkspace>` (file tree, filter and one `DiffCard` per file). Patch parsing and the file tree model are plain functions in `src/lib/review/`.
 - Response types come from the API package: `import type { StackDiffResponse } from '@lythium/api/types'`.
 
 Some route files (`/+page.server.ts`, `/auth/github/callback`) are still scaffolding — hard-coded repos, `console.info` debugging. Don't copy those as patterns.

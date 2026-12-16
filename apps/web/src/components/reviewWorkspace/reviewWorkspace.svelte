@@ -1,0 +1,181 @@
+<script lang="ts" module>
+  import type { DiffFile } from '@lythium/api/types';
+
+  export type ReviewWorkspaceProps = {
+    /** Every file the PR changes. */
+    files: DiffFile[];
+  };
+</script>
+
+<script lang="ts">
+  import { SearchIcon } from 'lucide-svelte';
+  import { tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import DiffCard, {
+    LARGE_DIFF_LINES,
+  } from '#components/diffCard/diffCard.svelte';
+  import ReviewFileTree from '#components/reviewFileTree/reviewFileTree.svelte';
+  import {
+    buildFileTree,
+    filesInTreeOrder,
+    filterFiles,
+  } from '#lib/review/fileTree.ts';
+
+  let { files }: ReviewWorkspaceProps = $props();
+
+  let query = $state('');
+  let selected = $state<string | null>(null);
+  // Only files the reviewer opened or closed; the rest use the default. Kept
+  // here, not in the cards, so filtering doesn't lose it.
+  const toggled = new SvelteMap<string, boolean>();
+
+  const tree = $derived(buildFileTree(filterFiles(files, query)));
+  const visible = $derived(filesInTreeOrder(tree));
+
+  const anchor = (path: string) => `file-${path}`;
+  const isOpen = (file: DiffFile) =>
+    toggled.get(file.filename) ?? file.changes <= LARGE_DIFF_LINES;
+
+  async function jumpTo(path: string) {
+    selected = path;
+    toggled.set(path, true);
+    await tick();
+    document.getElementById(anchor(path))?.scrollIntoView({ block: 'start' });
+  }
+</script>
+
+<!-- Figma "Review layout" (node 21:482): file navigation and diff workspace. -->
+<div class="review">
+  <nav class="files" aria-label="Changed files">
+    <div class="files-inner">
+      <p class="label">Files</p>
+      <ReviewFileTree nodes={tree} {selected} onselect={jumpTo} />
+    </div>
+  </nav>
+
+  <section class="workspace" aria-labelledby="files-review">
+    <header>
+      <h2 id="files-review">Files Review</h2>
+      <p class="summary" role="status">
+        Showing {visible.length} of {files.length} changed
+        {files.length === 1 ? 'file' : 'files'}.
+      </p>
+    </header>
+
+    <label class="filter">
+      <SearchIcon size={13} aria-hidden="true" />
+      <span class="sr-only">Filter files</span>
+      <input type="search" placeholder="Filter files..." bind:value={query}>
+    </label>
+
+    {#each visible as file (file.filename)}
+      <DiffCard
+        {file}
+        id={anchor(file.filename)}
+        bind:open={
+          () => isOpen(file),
+          (open) => {
+            if (open !== isOpen(file)) toggled.set(file.filename, open);
+          }
+        }
+      />
+    {:else}
+      <p class="empty">
+        {files.length === 0
+          ? 'This pull request has no changed files to show.'
+          : `No changed files match “${query.trim()}”.`}
+      </p>
+    {/each}
+  </section>
+</div>
+
+<style>
+  .review {
+    --border: light-dark(#e2e8f0, #21262d);
+    --muted: light-dark(#475569, #8b949e);
+    --surface: light-dark(#ffffff, #1a1d24);
+
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .files {
+    flex-shrink: 0;
+    width: 248px;
+    border-right: 1px solid var(--border);
+    background-color: var(--surface);
+  }
+
+  /* The tree stays in view, with its own scrollbar, while the diffs scroll. */
+  .files-inner {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    padding: 16px;
+    overflow-y: auto;
+  }
+
+  .label {
+    margin-bottom: 12px;
+    color: light-dark(#94a3b8, #8b949e);
+    font-size: 12px;
+    font-weight: var(--font-weight-bold);
+    text-transform: uppercase;
+  }
+
+  .workspace {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    padding: 20px;
+    background-color: light-dark(#f8fafc, #1a1d24);
+  }
+
+  h2 {
+    color: light-dark(#0f172a, #c9d1d9);
+    font-size: 22px;
+    font-weight: var(--font-weight-bold);
+  }
+
+  .summary,
+  .empty {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 200px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background-color: var(--surface);
+    color: var(--muted);
+
+    &:focus-within {
+      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline-offset: -1px;
+    }
+
+    & input {
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: light-dark(#0f172a, #c9d1d9);
+      font-size: 13px;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .files {
+      display: none;
+    }
+  }
+</style>
