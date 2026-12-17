@@ -5,12 +5,7 @@ import { SvelteSet } from 'svelte/reactivity';
  * The positions are set to one of the six
  */
 export type ToastPosition =
-  | 'top'
-  | 'top-left'
-  | 'top-right'
-  | 'bottom'
-  | 'bottom-left'
-  | 'bottom-right';
+  'top' | 'top-left' | 'top-right' | 'bottom' | 'bottom-left' | 'bottom-right';
 
 export type ToastObject = {
   content: Snippet<[]>;

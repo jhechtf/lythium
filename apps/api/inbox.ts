@@ -370,8 +370,7 @@ function parsePR(
 }
 
 type Loaded =
-  | { ok: true; snapshot: Snapshot }
-  | { ok: false; result: FetchResult };
+  { ok: true; snapshot: Snapshot } | { ok: false; result: FetchResult };
 
 const compose = (scope: ScopeSnap, match: MatchSnap | null): Snapshot => ({
   viewer: scope.viewer,

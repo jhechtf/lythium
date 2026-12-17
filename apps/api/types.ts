@@ -107,11 +107,7 @@ export type CheckState = 'passed' | 'running' | 'failed' | 'skipped';
  * failed or is running, so the PR can't be reported as passed.
  */
 export type OverallCheckState =
-  | 'passed'
-  | 'running'
-  | 'failed'
-  | 'none'
-  | 'unknown';
+  'passed' | 'running' | 'failed' | 'none' | 'unknown';
 
 export interface PRCheck {
   name: string;
@@ -211,10 +207,7 @@ export interface SubmitReviewResponse {
  * - `rejected` (422): GitHub refused the review; `error` is its reason
  */
 export type SubmitReviewErrorCode =
-  | 'own_pr'
-  | 'body_required'
-  | 'stale_head'
-  | 'rejected';
+  'own_pr' | 'body_required' | 'stale_head' | 'rejected';
 
 // ---------------------------------------------------------------------------
 // Review comments (LYT-56)
@@ -353,10 +346,7 @@ export interface UpdateReviewCommentResponse {
  * - `rejected` (422): GitHub refused the change; `error` is its reason
  */
 export type ReviewCommentErrorCode =
-  | 'not_found'
-  | 'not_author'
-  | 'stale_head'
-  | 'rejected';
+  'not_found' | 'not_author' | 'stale_head' | 'rejected';
 
 // ---------------------------------------------------------------------------
 // Merging a PR (LYT-58)
@@ -387,11 +377,7 @@ export interface MergePRRequest {
  *   still happened: don't retry it
  */
 export type BranchDeletionStatus =
-  | 'not_requested'
-  | 'deleted'
-  | 'already_deleted'
-  | 'skipped'
-  | 'failed';
+  'not_requested' | 'deleted' | 'already_deleted' | 'skipped' | 'failed';
 
 export type BranchDeletionSkipReason =
   /** The head repository (e.g. a fork) no longer exists. */
@@ -441,10 +427,7 @@ export interface MergePRResponse {
  *   merged: re-read it before trying again
  */
 export type MergePRErrorCode =
-  | 'blocked'
-  | 'stale_head'
-  | 'rejected'
-  | 'outcome_unknown';
+  'blocked' | 'stale_head' | 'rejected' | 'outcome_unknown';
 
 /** The body of a failed merge with a `code` (409, or 502/504 `outcome_unknown`). */
 export interface MergePRErrorResponse {
