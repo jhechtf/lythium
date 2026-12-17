@@ -1,69 +1,140 @@
 <script lang="ts">
-import { TriangleIcon } from 'lucide-svelte';
-import DiffViewer from '#components/diffViewer/diffViewer.svelte';
-import Expandable from '#components/expandable/expandable.svelte';
-import FileTree from '#components/fileTree/fileTree.svelte';
-import Header from '#components/header/header.svelte';
+  import DiffStats from '#components/diffStats/diffStats.svelte';
+  import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
+  import { diffTotals } from '#lib/review/fileTree.ts';
 
-let { data } = $props();
+  let { data } = $props();
+
+  // The stack runs bottom to top and ends at the requested PR.
+  const item = $derived(
+    data.stack.find(({ pr }) => pr.number === data.number),
+  );
+  const files = $derived(item?.diff.files ?? []);
+  const totals = $derived(diffTotals(files));
 </script>
 
 <svelte:head>
-  <title>{data.owner}/{data.repo} #{data.number}</title>
+  <title>
+    {item ? `${item.pr.title} · ` : ''}{data.owner}/{data.repo}
+    #{data.number}
+  </title>
 </svelte:head>
 
-<div class="mx-4 my-3 w-1/8 rounded-lg border *:px-3 *:py-2">
-	<input type="search" placeholder="Search for files" class="w-full" />
-	<FileTree files={data.stack.flatMap((item) => item.diff.files)} />
+<div class="page">
+  <!-- Figma "top-bar" (node 21:460). -->
+  <header class="top-bar">
+    <h1>PR #{data.number}{item ? ` - ${item.pr.title}` : ''}</h1>
+    <p class="stats">
+      {files.length}
+      {files.length === 1 ? 'file' : 'files'}
+      changed
+      <DiffStats {...totals} />
+    </p>
+    {#if item}
+      <a href={item.pr.html_url} target="_blank" rel="noreferrer">
+        View on GitHub
+      </a>
+    {/if}
+  </header>
+
+  {#if data.stack.length > 1}
+    <nav class="stack" aria-label="Stack">
+      <span>Stack</span>
+      <ol>
+        {#each data.stack as { pr } (pr.number)}
+          <li>
+            <a
+              href="/pr/{data.owner}/{data.repo}/{pr.number}"
+              title={pr.title}
+              aria-current={pr.number === data.number ? 'page' : undefined}
+            >
+              #{pr.number} <span class="branch">{pr.head.ref}</span>
+            </a>
+          </li>
+        {/each}
+      </ol>
+    </nav>
+  {/if}
+
+  <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
+  {#key data.number}
+    <ReviewWorkspace {files} />
+  {/key}
 </div>
 
-<div class="flex-1 p-4">
-	{#each data.stack as item}
-		<div class="card my-8 rounded-xl border p-4">
-			<div class="flex gap-4">
-				<span class="text-zinc-400">{data.owner}/{data.repo}#{item.pr.number}</span>
-			</div>
+<style>
+  .page {
+    --border: light-dark(#e2e8f0, #21262d);
+    --muted: light-dark(#475569, #8b949e);
+    --text: light-dark(#0f172a, #c9d1d9);
+    --link: light-dark(#2563eb, #58a6ff);
 
-			<Header tag="h3">{item.pr.title}</Header>
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+  }
 
-			<div class="mt-2 text-sm text-zinc-400">
-				<span class="font-mono">{item.pr.head.ref}</span>
-				→
-				<span class="font-mono">{item.pr.base.ref}</span>
-				&nbsp;·&nbsp;
-				{item.diff.stats.total_commits} commit{item.diff.stats.total_commits === 1 ? '' : 's'}
-				&nbsp;·&nbsp;
-				{item.diff.files.length} file{item.diff.files.length === 1 ? '' : 's'} changed
-			</div>
+  .top-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    min-height: 64px;
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--border);
+    background-color: light-dark(#ffffff, #1a1d24);
+    color: var(--text);
 
-			<Expandable class="mt-4">
-				{#snippet header({ open })}
-					<div class="flex items-center gap-2">
-						<TriangleIcon size="1em" class={open ? 'rotate-180' : 'rotate-90'} />
-						Description
-					</div>
-				{/snippet}
-				<div class="p-4">
-					<a href={item.pr.html_url} target="_blank" class="text-blue-400 underline">
-						View on GitHub →
-					</a>
-				</div>
-			</Expandable>
-		</div>
+    & a {
+      margin-left: auto;
+      color: var(--link);
+      font-size: 13px;
+    }
+  }
 
-		{#each item.diff.files as file}
-			<DiffViewer {file} />
-		{/each}
-	{/each}
-</div>
+  h1 {
+    min-width: 0;
+    font-size: 16px;
+    font-weight: var(--font-weight-bold);
+    overflow-wrap: anywhere;
+  }
 
-<div class="mx-4 w-1/6 p-3">
-	<h6>Stack</h6>
-	<ul class="ml-4 font-mono text-sm">
-		{#each data.stack as item}
-			<li class={item.pr.number === data.number ? 'font-bold text-white' : 'text-zinc-400'}>
-				#{item.pr.number} {item.pr.head.ref}
-			</li>
-		{/each}
-	</ul>
-</div>
+  .stats {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .stack {
+    display: flex;
+    gap: 12px;
+    padding: 6px 24px;
+    border-bottom: 1px solid var(--border);
+    background-color: light-dark(#f8fafc, #161b22);
+    color: var(--muted);
+    font-size: 12px;
+
+    & ol {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+    }
+
+    & li:not(:last-child)::after {
+      margin-left: 8px;
+      content: '→' / '';
+    }
+
+    & a[aria-current] {
+      color: var(--text);
+      font-weight: var(--font-weight-semibold);
+    }
+  }
+
+  .branch {
+    font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+</style>
