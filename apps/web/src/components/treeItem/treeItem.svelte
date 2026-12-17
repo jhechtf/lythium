@@ -77,6 +77,8 @@ export type TreeItemProps = {
 </button>
 
 <style>
+  @reference "#app.css";
+
   .tree-item {
     display: flex;
     width: 100%;
@@ -142,6 +144,8 @@ export type TreeItemProps = {
 
   .tree-item__label {
     overflow: hidden;
+    /* Room for descenders, which `overflow: hidden` would cut off. */
+    line-height: 1.3;
     white-space: nowrap;
     text-overflow: ellipsis;
     color: inherit;
