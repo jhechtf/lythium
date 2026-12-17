@@ -60,7 +60,7 @@ Shared reactive singletons follow a "module-level rune container" pattern — e.
 
 The root `+layout.svelte` mounts `<Command>` (command palette) and `<ToastPortal>`; `(app)/+layout.svelte` adds `<Rail>` and `<AppHeader>` around signed-in pages.
 
-Key deps: `lucide-svelte` (icons), `cva` (variant classes), `diff2html` + `highlight.js` (diff rendering), `arktype` (runtime validation), `runed` (Svelte utilities).
+Key deps: `lucide-svelte` (icons), `cva` (variant classes), `arktype` (runtime validation), `runed` (Svelte utilities).
 
 # Tests
 
