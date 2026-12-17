@@ -165,7 +165,7 @@ export function listLocalBranches(): string[] {
 }
 
 export function commitHash(branch: string): string {
-  return git(`rev-parse ${branch}`);
+  return gitArgs(['rev-parse', '--verify', '--end-of-options', branch]);
 }
 
 export function createBranch(name: string, base: string): void {
@@ -173,7 +173,7 @@ export function createBranch(name: string, base: string): void {
 }
 
 export function checkout(branch: string): void {
-  git(`checkout ${branch}`);
+  gitArgs(['checkout', branch]);
 }
 
 export function stageAll(): void {
@@ -236,7 +236,13 @@ export function forceRebase(
 ): void {
   checkout(branch);
   try {
-    git(upstream ? `rebase --onto ${onto} ${upstream}` : `rebase ${onto}`);
+    // `--end-of-options`: a ref read from the store must not act as a flag
+    // (`--exec=...` would run a command).
+    gitArgs(
+      upstream
+        ? ['rebase', `--onto=${onto}`, '--end-of-options', upstream]
+        : ['rebase', '--end-of-options', onto],
+    );
   } catch (e) {
     // Leave the rebase stopped so the user can resolve it.
     if (isRebaseInProgress()) {
@@ -304,7 +310,7 @@ export function mergeBase(a: string, b: string): string | undefined {
 
 export function isAncestor(ancestor: string, ref: string): boolean {
   try {
-    git(`merge-base --is-ancestor ${ancestor} ${ref}`);
+    gitArgs(['merge-base', '--is-ancestor', '--end-of-options', ancestor, ref]);
     return true;
   } catch {
     return false;

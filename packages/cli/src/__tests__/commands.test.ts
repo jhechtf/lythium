@@ -20,6 +20,16 @@ function createThreeLevelStack(): RepoContext {
   return repo;
 }
 
+function writeStore(
+  dir: string,
+  branches: Record<string, { parent: string }>,
+): void {
+  writeFileSync(
+    join(dir, '.git', 'ly', 'meta.json'),
+    JSON.stringify({ trunk: 'main', branches }),
+  );
+}
+
 /** Each branch holds exactly its own commit on top of its parent's tip. */
 function expectAlignedStack({ git }: RepoContext): void {
   expect(git('log --format=%s feat-c')).toBe('feat: c\nfeat: b\nfeat: a\ninit');
@@ -186,6 +196,29 @@ describe('ly restack', () => {
     expect(git('log --format=%s feat-b')).toBe(
       'feat: b\nmoved\na again\nfeat: a\ninit',
     );
+  });
+
+  it('handles branch names containing shell metacharacters', () => {
+    const { ly, git, dir } = createTempRepo();
+    git('branch "p&q"');
+    git('checkout -b child');
+    writeFileSync(join(dir, 'child.txt'), 'child\n');
+    git('add child.txt');
+    git('commit -m child');
+    git('checkout "p&q"');
+    writeFileSync(join(dir, 'parent.txt'), 'parent\n');
+    git('add parent.txt');
+    git('commit -m parent');
+    writeStore(dir, {
+      'p&q': { parent: 'main' },
+      child: { parent: 'p&q' },
+    });
+
+    const result = ly(['restack']);
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(git('log --format=%s child')).toBe('child\nparent\ninit');
   });
 });
 
