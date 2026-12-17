@@ -59,7 +59,7 @@
     "arktype": "^2.2.10",
     "class-variance-authority": "^0.7.1",
     "cva": "^0.0.0",
-    "lucide-svelte": "^0.554.0",
+    "lucide-svelte": "^1.0.1",
     "octokit": "^5.0.7",
     "runed": "^0.38.0"
   },

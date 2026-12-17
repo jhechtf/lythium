@@ -10,8 +10,8 @@ catalogs:
       specifier: ^2.6.11
       version: 2.6.11
     '@hono/node-server':
-      specifier: ^1.13.7
-      version: 1.19.17
+      specifier: ^2.1.11
+      version: 2.1.13
     '@types/node':
       specifier: ^26.6.12
       version: 26.6.12
@@ -57,7 +57,7 @@ importers:
         version: 1.21.0(zod@4.6.7)
       '@hono/node-server':
         specifier: 'catalog:'
-        version: 1.19.17(hono@4.13.23)
+        version: 2.1.13(hono@4.13.23)
       '@lythium/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -91,7 +91,7 @@ importers:
     dependencies:
       '@hono/node-server':
         specifier: 'catalog:'
-        version: 1.19.17(hono@4.13.23)
+        version: 2.1.13(hono@4.13.23)
       '@lythium/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -145,8 +145,8 @@ importers:
         specifier: ^0.0.0
         version: 0.0.0
       lucide-svelte:
-        specifier: ^0.554.0
-        version: 0.554.0(svelte@5.61.0)
+        specifier: ^1.0.1
+        version: 1.0.1(svelte@5.61.0)
       octokit:
         specifier: ^5.0.7
         version: 5.0.7
@@ -1217,11 +1217,11 @@ packages:
   '@fontsource/geist-mono@5.3.1':
     resolution: {integrity: sha512-Zln23k+Zpo++dJfjTYZ0rJ9fBmWoNBP2b2F60kkeViwTzx1J0EmpEvSMpP4IBrpxJvNTnp3AVCCjgZA4hffS5g==}
 
-  '@hono/node-server@1.19.17':
-    resolution: {integrity: sha512-dSneS5qhiauZWGDCeK4o695Xd9nUNjviSZCMQrj10eetr8Uln1ucn6bbphOM6UynAMMtNIzZNSpL9vnASJwrPQ==}
-    engines: {node: '>=18.14.1'}
+  '@hono/node-server@2.1.13':
+    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
+    engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4
+      hono: ^4 || ^5.0.0-0
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3479,8 +3479,8 @@ packages:
   loupe@3.2.1:
     resolution: {integrity: sha512-CdzqowRJCeLU72bHvWqwRBBlLcMEtIvGrlvef74kMnV2AolS9Y8xUv1I0U/MNAWMhBlKIoyuEgoJ0t/bbwHbLQ==}
 
-  lucide-svelte@0.554.0:
-    resolution: {integrity: sha512-LLcpHi3SuKup0nVD1kKqo8FDZnjXJp48uST26GGh8Jcyrxqk5gmgpnvKmHsHox674UL3cPS1DCul/wFL7ybGqg==}
+  lucide-svelte@1.0.1:
+    resolution: {integrity: sha512-WvzZgk0pqzgda+AErLvgWxHkfg/+GgUwqKMRHvzt0IqyMdmyEDzDCk3Z+Wo/3y753oIgx8u9Q4eUbWkghFa8Jg==}
     deprecated: Package deprecated. Please use @lucide/svelte instead.
     peerDependencies:
       svelte: ^3 || ^4 || ^5.0.0-next.42
@@ -4953,7 +4953,7 @@ snapshots:
 
   '@fontsource/geist-mono@5.3.1': {}
 
-  '@hono/node-server@1.19.17(hono@4.13.23)':
+  '@hono/node-server@2.1.13(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
 
@@ -6875,7 +6875,7 @@ snapshots:
 
   loupe@3.2.1: {}
 
-  lucide-svelte@0.554.0(svelte@5.61.0):
+  lucide-svelte@1.0.1(svelte@5.61.0):
     dependencies:
       svelte: 5.61.0
 
