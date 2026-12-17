@@ -87,6 +87,8 @@
   summary {
     display: block;
     cursor: pointer;
+    position: sticky;
+    top: 0;
 
     &::-webkit-details-marker {
       display: none;

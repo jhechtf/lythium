@@ -40,10 +40,31 @@ describe('review load', () => {
   it('loads the stack with the bearer token', async () => {
     const fetch = reply(200, { stack: [] });
     const data = await run('', fetch, 'secret').result;
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('http://api.test/repos/github/acme/web/pr/7/diff');
-    expect(init.headers).toEqual({ Authorization: 'Bearer secret' });
-    expect(data).toEqual({ owner: 'acme', repo: 'web', number: 7, stack: [] });
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    const [, init] = calls.find(([url]) => url.endsWith('/diff')) ?? [];
+    expect(init?.headers).toEqual({ Authorization: 'Bearer secret' });
+    expect(data).toMatchObject({
+      owner: 'acme',
+      repo: 'web',
+      number: 7,
+      stack: [],
+    });
+  });
+
+  it('streams the side panel without letting it fail the page', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/diff')) return Response.json({ stack: [] });
+      if (url.endsWith('/checks')) throw new Error('down');
+      return Response.json({ title: 'Refactor' });
+    });
+    const data = await run('', fetch as typeof globalThis.fetch, 't').result;
+    await expect(data.details).resolves.toEqual({ title: 'Refactor' });
+    await expect(data.checks).resolves.toBeNull();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      'http://api.test/repos/github/acme/web/pr/7',
+      'http://api.test/repos/github/acme/web/pr/7/checks',
+      'http://api.test/repos/github/acme/web/pr/7/diff',
+    ]);
   });
 
   it('clears an expired session and sends the user to sign in', async () => {
