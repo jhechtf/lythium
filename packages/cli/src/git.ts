@@ -1,9 +1,23 @@
 import { execFileSync, execSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 export class GitError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'GitError';
+  }
+}
+
+/** A rebase stopped on conflicts and is still in progress in this worktree. */
+export class RebaseConflictError extends GitError {
+  readonly branch: string;
+  readonly onto: string;
+
+  constructor(branch: string, onto: string, message: string) {
+    super(message);
+    this.name = 'RebaseConflictError';
+    this.branch = branch;
+    this.onto = onto;
   }
 }
 
@@ -151,7 +165,7 @@ export function listLocalBranches(): string[] {
 }
 
 export function commitHash(branch: string): string {
-  return git(`rev-parse ${branch}`);
+  return gitArgs(['rev-parse', '--verify', '--end-of-options', branch]);
 }
 
 export function createBranch(name: string, base: string): void {
@@ -159,7 +173,7 @@ export function createBranch(name: string, base: string): void {
 }
 
 export function checkout(branch: string): void {
-  git(`checkout ${branch}`);
+  gitArgs(['checkout', branch]);
 }
 
 export function stageAll(): void {
@@ -207,22 +221,45 @@ export function rebase(onto: string): void {
   git(`rebase ${onto}`);
 }
 
-/** Checkout `branch`, rebase it onto `onto`, then return to `returnTo`. */
+function isRebaseInProgress(): boolean {
+  return ['rebase-merge', 'rebase-apply'].some((dir) =>
+    existsSync(gitArgs(['rev-parse', '--git-path', dir])),
+  );
+}
+
+/** Rebase `branch` onto `onto`, replaying only commits after `upstream` if given. */
 export function forceRebase(
   branch: string,
   onto: string,
   returnTo: string,
+  upstream?: string,
 ): void {
   checkout(branch);
   try {
-    git(`rebase ${onto}`);
-  } finally {
-    // Return to original branch even if rebase fails
-    try {
-      checkout(returnTo);
-    } catch {
-      /* ignore */
+    // `--end-of-options`: a ref read from the store must not act as a flag
+    // (`--exec=...` would run a command).
+    gitArgs(
+      upstream
+        ? ['rebase', `--onto=${onto}`, '--end-of-options', upstream]
+        : ['rebase', '--end-of-options', onto],
+    );
+  } catch (e) {
+    // Leave the rebase stopped so the user can resolve it.
+    if (isRebaseInProgress()) {
+      throw new RebaseConflictError(branch, onto, (e as Error).message);
     }
+    tryCheckout(returnTo);
+    throw e;
+  }
+  tryCheckout(returnTo);
+}
+
+/** `ly sync` may have deleted the branch it started on, so this can fail. */
+function tryCheckout(branch: string): void {
+  try {
+    checkout(branch);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -262,13 +299,26 @@ export function updateTrunk(trunk: string, inWorktree?: string): void {
   gitArgs(['branch', '-f', trunk, `origin/${trunk}`]);
 }
 
-export function isMergedInto(branch: string, target: string): boolean {
+/** Best common ancestor of two refs, or undefined for unrelated histories. */
+export function mergeBase(a: string, b: string): string | undefined {
   try {
-    git(`merge-base --is-ancestor ${branch} ${target}`);
+    return gitArgs(['merge-base', a, b]);
+  } catch {
+    return undefined;
+  }
+}
+
+export function isAncestor(ancestor: string, ref: string): boolean {
+  try {
+    gitArgs(['merge-base', '--is-ancestor', '--end-of-options', ancestor, ref]);
     return true;
   } catch {
     return false;
   }
+}
+
+export function isMergedInto(branch: string, target: string): boolean {
+  return isAncestor(branch, target);
 }
 
 export function deleteBranch(branch: string, force = false): void {

@@ -5,6 +5,7 @@ import {
   checkout,
   commit,
   commitEmpty,
+  commitHash,
   createBranch,
   currentBranch,
   deleteBranch,
@@ -112,7 +113,7 @@ program
         process.exit(1);
       }
 
-      store.branches[branchName] = { parent };
+      store.branches[branchName] = { parent, base: commitHash(parent) };
       save(store);
 
       outro(

@@ -5,10 +5,10 @@ import {
   amendCommit,
   checkout,
   currentBranch,
-  forceRebase,
   hasStagedChanges,
   stageAll,
 } from '../git.ts';
+import { recordBases, restackBranches } from '../restack.ts';
 import { getAllDescendants } from '../stack.ts';
 import { LyError, load, save } from '../store.ts';
 import { assertBranchesAvailable } from '../worktree.ts';
@@ -43,7 +43,8 @@ program
 
       // A descendant checked out in another worktree can't be rebased; bail
       // before amending so we don't leave the stack half-restacked.
-      assertBranchesAvailable(getAllDescendants(store, branch));
+      const descendants = getAllDescendants(store, branch);
+      assertBranchesAvailable(descendants);
 
       if (opts.all) stageAll();
 
@@ -54,16 +55,12 @@ program
         process.exit(1);
       }
 
+      recordBases(store, descendants);
       amendCommit(opts.message, opts.sign === false);
 
-      const descendants = getAllDescendants(store, branch);
       if (descendants.length > 0) {
         console.log(pc.dim(`Restacking ${descendants.length} branch(es)...`));
-        for (const child of descendants) {
-          const parent = store.branches[child].parent;
-          console.log(pc.dim(`  ${child} → ${parent}`));
-          forceRebase(child, parent, branch);
-        }
+        restackBranches(store, descendants, branch, 'ly restack');
         checkout(branch);
       }
 

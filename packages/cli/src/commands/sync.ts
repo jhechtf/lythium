@@ -8,7 +8,6 @@ import {
   currentBranch,
   deleteBranch,
   fetch,
-  forceRebase,
   getRemoteUrl,
   isMergedInto,
   listLocalBranches,
@@ -16,6 +15,7 @@ import {
   trackRemoteBranch,
   updateTrunk,
 } from '../git.ts';
+import { recordBases, restackBranches } from '../restack.ts';
 import { getAllDescendants, STACK_END, STACK_START } from '../stack.ts';
 import {
   type BranchMeta,
@@ -273,6 +273,9 @@ program
     // (including the trunk update below).
     guardBranchesAvailable(Object.keys(store.branches), store.trunk);
 
+    // Must happen before trunk moves or branches are reparented.
+    recordBases(store, Object.keys(store.branches));
+
     // Trunk is never a key in store.branches, so the guard above doesn't cover
     // it. In the canonical bare layout trunk lives in its own worktree; when it
     // does, updateTrunk fast-forwards it there instead of failing on `branch -f`.
@@ -381,10 +384,12 @@ program
     );
     if (toRestack.length > 0) {
       console.log(pc.dim(`\nRestacking ${toRestack.length} branch(es)...`));
-      for (const b of toRestack) {
-        const parent = store.branches[b].parent;
-        console.log(pc.dim(`  ${b} → ${parent}`));
-        forceRebase(b, parent, origin);
+      try {
+        // Not `origin`: it may just have been deleted as merged.
+        restackBranches(store, toRestack, currentBranch(), 'ly sync');
+      } catch (e) {
+        console.error(pc.red(e instanceof LyError ? e.message : String(e)));
+        process.exit(1);
       }
     }
 

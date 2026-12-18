@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   currentBranch,
+  forceRebase,
   GitError,
   isBareRepo,
   isGitRepo,
@@ -279,14 +280,38 @@ describe('listWorktrees', () => {
 
 describe('isMergedInto', () => {
   it('returns true when merge-base exits 0', () => {
-    mockExecSync.mockReturnValue('');
+    mockExecFileSync.mockReturnValue('');
     expect(isMergedInto('feat_a', 'main')).toBe(true);
   });
 
   it('returns false when merge-base throws', () => {
-    mockExecSync.mockImplementation(() => {
+    mockExecFileSync.mockImplementation(() => {
       throw Object.assign(new Error('exit 1'), { stderr: Buffer.from('') });
     });
     expect(isMergedInto('feat_a', 'main')).toBe(false);
+  });
+});
+
+// ─── forceRebase ──────────────────────────────────────────────────────────────
+
+describe('forceRebase', () => {
+  // A ref such as `--exec=<cmd>` would otherwise make git run a command.
+  it('passes refs as single arguments that git cannot read as options', () => {
+    mockExecFileSync.mockReturnValue('');
+
+    forceRebase('child', '--exec=a b', 'main');
+    forceRebase('child', '--exec=a b', 'main', '--exec=c');
+
+    expect(mockExecSync).not.toHaveBeenCalled();
+    expect(mockExecFileSync).toHaveBeenCalledWith(
+      'git',
+      ['rebase', '--end-of-options', '--exec=a b'],
+      expect.anything(),
+    );
+    expect(mockExecFileSync).toHaveBeenCalledWith(
+      'git',
+      ['rebase', '--onto=--exec=a b', '--end-of-options', '--exec=c'],
+      expect.anything(),
+    );
   });
 });

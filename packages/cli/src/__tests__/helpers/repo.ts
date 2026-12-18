@@ -35,6 +35,8 @@ function makeRepo(dir: string): RepoContext {
   git('config user.email "test@test.com"');
   git('config user.name "Test"');
   git('config commit.gpgsign false');
+  // The developer's global config may select the `apply` backend.
+  git('config rebase.backend merge');
   writeFileSync(join(dir, '.gitkeep'), '');
   git('add .gitkeep');
   git('commit --allow-empty -m "init"');
