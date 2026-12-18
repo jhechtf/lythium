@@ -27,6 +27,15 @@ function rebaseUpstream(store: LyStore, branch: string): string | undefined {
   return base;
 }
 
+/**
+ * Quote `value` as one POSIX shell word, so a printed command still works when
+ * copied. Plain names are left as they are, to stay readable.
+ */
+export function shellQuote(value: string): string {
+  if (/^[\w./@+,=:-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
 /** Rebase branches (parents first) onto their parents; saves even on failure. */
 export function restackBranches(
   store: LyStore,
@@ -43,6 +52,7 @@ export function restackBranches(
     }
   } catch (e) {
     if (!(e instanceof RebaseConflictError)) throw e;
+    const back = `git checkout ${shellQuote(returnTo)}`;
     throw new LyError(
       [
         `Conflict while restacking ${e.branch} onto ${e.onto}. The rebase is still in progress.`,
@@ -50,9 +60,9 @@ export function restackBranches(
         'To finish:',
         '  1. Resolve the conflicts and `git add` the files',
         '  2. git rebase --continue',
-        `  3. git checkout ${returnTo} && ${resumeCommand}`,
+        `  3. ${back} && ${resumeCommand}`,
         '',
-        `To leave ${e.branch} as it was: git rebase --abort && git checkout ${returnTo}`,
+        `To leave ${e.branch} as it was: git rebase --abort && ${back}`,
         '',
         e.message,
       ].join('\n'),
