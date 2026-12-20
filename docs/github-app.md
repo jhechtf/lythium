@@ -38,7 +38,13 @@ The webhook service currently handles only `pull_request`. The other events can 
 | Setup URL | `http://localhost:5173/auth/github/installed` | `https://<production web origin>/auth/github/installed` |
 | Webhook URL | smee.io channel URL (see below) | `https://<production webhook host>/webhook` |
 
-Setup URL is where users land after installing the App. The route is defined by the installation ticket (LYT-68). Update this page if the path changes. Enable "Redirect on update".
+Setup URL is where users land after installing the App. Enable "Redirect on update". The web app does not serve `/auth/github/installed` yet, and GitHub ignores the Setup URL while "Request user authorization (OAuth) during installation" is on (it sends users to the Callback URL instead). Update this page if either changes.
+
+### When the App is missing on a repo
+
+GitHub answers 404 for a pull request that doesn't exist, for a repository the signed-in user can't see, and for a repository the App isn't installed on, and the API passes that 404 through unchanged. The review page (`/pr/[owner]/[repo]/[number]`) therefore can't tell these apart and doesn't try: every 404 returns HTTP 404 with the same "Pull request not found" page, which asks the user to check the URL and their access and, if the repo uses Lythium, to make sure the App is installed and configured for it. Its "Try again" link reloads the same PR with the user's own token. The web app has no configured install URL, so the page doesn't link to the App's install page.
+
+To check this by hand on an environment's App: sign in, open a PR on a repo the App is installed on (loads normally), then a PR number that doesn't exist and a PR on a repo the App isn't installed on. Both should show the same 404 page.
 
 ### Other options
 

@@ -43,10 +43,12 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
   if (!res.ok) {
     // The API answers 401 only when GitHub rejects the token itself.
     if (res.status === 401) expireSession(cookies, url, !dev);
-    const body = await res.json().catch(() => ({}));
     if (res.status === 403)
       error(403, 'GitHub denied access to this pull request.');
-    if (res.status === 404) error(404, body.error ?? 'PR not found');
+    // One message for every 404: GitHub uses it for a missing PR, a repo the
+    // token can't see and a repo without the App, and the page must not
+    // reveal which (see +error.svelte).
+    if (res.status === 404) error(404, 'Pull request not found');
     if (res.status === 429)
       error(429, 'GitHub rate limit hit — try again later');
     error(502, 'Failed to load diff data');
