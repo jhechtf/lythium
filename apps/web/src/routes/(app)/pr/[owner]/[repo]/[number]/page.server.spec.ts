@@ -90,6 +90,23 @@ describe('review load', () => {
     expect(cookies.delete).not.toHaveBeenCalled();
   });
 
+  it('gives every API 404 the same error, whatever the body says', async () => {
+    const bodies = [
+      { error: 'PR not found' },
+      { error: 'Not Found' },
+      { error: 'Repository acme/web is private' },
+      {},
+    ];
+    const errs = await Promise.all(
+      bodies.map((body) => run('', reply(404, body), 't').result),
+    );
+    for (const err of errs) {
+      expect(isHttpError(err)).toBe(true);
+      expect(err.status).toBe(404);
+      expect(err.body.message).toBe('Pull request not found');
+    }
+  });
+
   it('maps a network failure to a 502', async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('down'));
     const err = await run('', fetch, 't').result;
