@@ -32,23 +32,27 @@
 {/if}
 
 <style>
+  @reference "#app.css";
+
   .not-found {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    max-width: 40rem;
-    padding: 48px 24px;
-    color: light-dark(#0f172a, #c9d1d9);
-    font-size: 14px;
+    gap: --spacing(3);
+    max-width: var(--container-2xl);
+    padding: --spacing(12) --spacing(6);
+    color: var(--color-page-fg);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
 
     & h1 {
-      font-size: 18px;
+      font-size: var(--text-lg);
+      line-height: var(--text-lg--line-height);
       font-weight: var(--font-weight-bold);
     }
 
     & a {
       align-self: flex-start;
-      color: light-dark(#2563eb, #58a6ff);
+      color: light-dark(var(--color-blue-600), var(--color-blue-400));
     }
   }
 </style>
