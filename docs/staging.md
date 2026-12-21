@@ -10,16 +10,17 @@ Staging runs the web app, the API and the GitHub App webhook service on Cloudfla
 
 ## Automatic deploys
 
-`.github/workflows/migrate.yml` runs after every CI run on `main` that passes. In order, it:
+`.github/workflows/migrate.yml` runs after every CI run on `main` that passes. It:
 
 1. migrates `e2e`
 2. migrates `staging`
-3. deploys staging: the API, then the webhook service, then the web app
-4. migrates `production`, after approval
+3. then runs two independent jobs:
+   - deploys staging: the API, then the webhook service, then the web app
+   - migrates `production`, after approval
 
-If a step fails, the steps after it don't run. A failed staging migration stops the deploy.
+If a job fails, the jobs that depend on it don't run. A failed staging migration stops both the staging deploy and the production migration. A failed staging deploy doesn't stop the production migration, and production can migrate before the staging deploy finishes.
 
-Each database and the staging deploy has its own queue. A production migration waiting for approval doesn't hold up `e2e` or staging. A run in progress is never cancelled. If several runs are waiting in one queue, only the newest one runs.
+Each database and the staging deploy has its own queue. A production migration waiting for approval doesn't hold up `e2e` or staging. A run in progress is never cancelled. If several runs are waiting in one queue, only the newest one runs. A run can still start after a newer one has finished, so the deploy first checks that its commit is still the head of `main` and skips itself if not. That check narrows the race without closing it.
 
 ## GitHub setup
 
@@ -47,7 +48,7 @@ pnpm exec wrangler secret put <NAME> --env staging
 
 ## Deploying by hand
 
-Sign in with `pnpm exec wrangler login`, then run:
+Sign in with `pnpm --filter @lythium/api exec wrangler login`, then run:
 
 ```
 DB_URL=… pnpm --filter @lythium/db migrate
