@@ -33,6 +33,17 @@ function parts(root: HTMLElement) {
   };
 }
 
+/** Computed value of a color token under the given scheme, for comparing against the component. */
+function token(scheme: Scheme, name: string) {
+  const probe = document.createElement('span');
+  probe.style.colorScheme = scheme;
+  probe.style.color = `var(${name})`;
+  document.body.append(probe);
+  const color = getComputedStyle(probe).color;
+  probe.remove();
+  return color;
+}
+
 describe('CommentInput', () => {
   it('labels the field and describes it with the hint', async () => {
     await renderIn('light');
@@ -85,7 +96,9 @@ describe('CommentInput', () => {
     await userEvent.tab();
     expect(document.activeElement).toBe(field);
     expect(getComputedStyle(root).outlineStyle).toBe('solid');
-    expect(getComputedStyle(root).outlineColor).toBe('rgb(201, 209, 217)');
+    expect(getComputedStyle(root).outlineColor).toBe(
+      token('dark', '--color-slate-300'),
+    );
     await userEvent.tab();
     expect(document.activeElement).toBe(button);
     await userEvent.keyboard(' ');
@@ -154,30 +167,37 @@ describe('CommentInput', () => {
   it.each([
     [
       'light',
-      'rgb(248, 250, 252)',
-      'rgba(0, 0, 0, 0)',
-      'rgb(148, 163, 184)',
+      '--color-slate-50',
+      null,
+      '--color-slate-900',
+      '--color-slate-500',
       'rgb(15, 23, 42)',
       'rgb(255, 255, 255)',
     ],
     [
       'dark',
-      'rgb(15, 17, 21)',
-      'rgb(33, 38, 45)',
-      'rgb(72, 79, 88)',
+      '--color-zinc-950',
+      '--color-zinc-800',
+      '--color-slate-300',
+      '--color-zinc-400',
       'rgb(201, 209, 217)',
       'rgb(15, 17, 21)',
     ],
   ] as const)(
-    'applies the %s Figma colors',
-    async (scheme, bg, border, muted, buttonBg, buttonFg) => {
+    'applies the %s color tokens',
+    async (scheme, bg, border, text, muted, buttonBg, buttonFg) => {
       const { root } = await renderIn(scheme);
       const { field, hint, button } = parts(root);
       const cs = getComputedStyle(root);
-      expect(cs.backgroundColor).toBe(bg);
-      expect(cs.borderTopColor).toBe(border);
-      expect(getComputedStyle(field, '::placeholder').color).toBe(muted);
-      expect(getComputedStyle(hint).color).toBe(muted);
+      expect(cs.backgroundColor).toBe(token(scheme, bg));
+      expect(cs.borderTopColor).toBe(
+        border ? token(scheme, border) : 'rgba(0, 0, 0, 0)',
+      );
+      expect(getComputedStyle(field).color).toBe(token(scheme, text));
+      expect(getComputedStyle(field, '::placeholder').color).toBe(
+        token(scheme, muted),
+      );
+      expect(getComputedStyle(hint).color).toBe(token(scheme, muted));
       expect(getComputedStyle(button).backgroundColor).toBe(buttonBg);
       expect(getComputedStyle(button).color).toBe(buttonFg);
     },

@@ -90,24 +90,32 @@ export type CommentInputProps = {
 
 <style>
   .comment-input {
+    /* Figma colors mapped onto the shared Tailwind palette tokens. */
+    --ci-bg: light-dark(var(--color-slate-50), var(--color-zinc-950));
+    /* Dark has a 1px border; Light keeps a transparent one so both themes share geometry. */
+    --ci-border: light-dark(transparent, var(--color-zinc-800));
+    --ci-text: light-dark(var(--color-slate-900), var(--color-slate-300));
+    /* Placeholder and hint: muted, but at least 4.5:1 on the composer background. */
+    --ci-muted: light-dark(var(--color-slate-500), var(--color-zinc-400));
+    --ci-focus: var(--ci-text);
+
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: calc(var(--spacing) * 2);
     width: 100%;
     min-width: 0;
     margin: 0;
-    padding: 12px 16px;
-    /* Dark has a 1px border; Light keeps a transparent one so both themes share geometry. */
-    border: 1px solid light-dark(transparent, #21262d);
-    border-radius: 8px;
-    background-color: light-dark(#f8fafc, #0f1115);
+    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+    border: 1px solid var(--ci-border);
+    border-radius: var(--radius-lg);
+    background-color: var(--ci-bg);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
     line-height: normal;
 
     /* The field has no box of its own, so the whole composer shows keyboard focus. */
     &:has(.field:focus-visible) {
-      outline: 2px solid light-dark(#0f172a, #c9d1d9);
+      outline: 2px solid var(--ci-focus);
       outline-offset: 2px;
     }
   }
@@ -122,10 +130,10 @@ export type CommentInputProps = {
     padding: 0;
     border: 0;
     background: transparent;
-    color: light-dark(#0f172a, #c9d1d9);
+    color: var(--ci-text);
     font: inherit;
-    font-size: 14px;
-    font-weight: 400;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-normal);
     /* Figma's "normal" for Geist 14px; pinned so the resting field is one 18px row. */
     line-height: 18px;
     overflow-wrap: anywhere;
@@ -135,7 +143,7 @@ export type CommentInputProps = {
     /* One row, as in the Figma sample; a long placeholder is clipped, not wrapped. */
     &::placeholder {
       overflow: hidden;
-      color: light-dark(#94a3b8, #484f58);
+      color: var(--ci-muted);
       white-space: nowrap;
       text-overflow: ellipsis;
       opacity: 1;
@@ -162,15 +170,16 @@ export type CommentInputProps = {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: calc(var(--spacing) * 2);
     min-width: 0;
   }
 
+  /* Figma's 11px/14px hint is smaller than any text token, so it stays pinned. */
   .hint {
     min-width: 0;
-    color: light-dark(#94a3b8, #484f58);
+    color: var(--ci-muted);
     font-size: 11px;
-    font-weight: 400;
+    font-weight: var(--font-weight-normal);
     line-height: 14px;
   }
 
