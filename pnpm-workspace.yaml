@@ -15,4 +15,4 @@ catalog:
   tsx: ^4.23.16
   typescript: ^7.0.2
   vitest: ^4.1.11
-  wrangler: ^4.173.1
+  wrangler: ^4.176.0
