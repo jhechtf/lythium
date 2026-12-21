@@ -20,7 +20,6 @@ const item = (over: Partial<InboxItem> = {}): InboxItem => ({
   additions: 10,
   deletions: 2,
   requested_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
-  sources: ['review_requested'],
   ...over,
 });
 
@@ -33,7 +32,6 @@ const own = (over: Partial<InboxItem> = {}): InboxItem =>
     html_url: 'https://github.com/me/solo/pull/41',
     author: 'me',
     requested_at: null,
-    sources: ['authored'],
     ...over,
   });
 
@@ -41,7 +39,6 @@ const base = {
   counts: {
     total: 5,
     pending: 5,
-    authored: 0,
     status: { open: 3, approved: 2, changes_requested: 1 },
   },
   repositories: [
@@ -191,11 +188,10 @@ describe('/+page.svelte', () => {
     const mixedCounts = (pending: number, authored: number) => ({
       total: pending + authored,
       pending,
-      authored,
       status: { open: pending + authored, approved: 0, changes_requested: 0 },
     });
 
-    it('shows a solo inbox of your own PRs, linking to the review route', async () => {
+    it('shows a solo inbox of your own PRs as ordinary rows', async () => {
       render(Page, {
         data: make(
           '',
@@ -214,16 +210,17 @@ describe('/+page.svelte', () => {
       });
       const link = page.getByRole('link', { name: 'My open work' });
       await expect.element(link).toHaveAttribute('href', '/pr/me/solo/41');
-      await expect.element(page.getByText('Your PR').first()).toBeVisible();
+      // no special row: the same null request-time text as any row
+      await expect.element(page.getByText('Your PR')).not.toBeInTheDocument();
       await expect
-        .element(page.getByText('Requested time unknown'))
-        .not.toBeInTheDocument();
+        .element(page.getByText('Requested time unknown').first())
+        .toBeVisible();
       await expect
         .element(page.getByText('Your inbox is empty.'))
         .not.toBeInTheDocument();
       // not counted as pending reviews
       await expect.element(page.getByText(/0\s+reviews pending/)).toBeVisible();
-      await expect.element(page.getByText(/2\s+open PRs by you/)).toBeVisible();
+      await expect.element(page.getByText(/by you/)).not.toBeInTheDocument();
       await expect
         .element(page.getByRole('link', { name: /^All 2/ }))
         .toBeVisible();
@@ -243,9 +240,13 @@ describe('/+page.svelte', () => {
         data: make('', flat([item(), own()], { counts })),
       });
       await expect.element(page.getByText('3h ago')).toBeVisible();
-      await expect.element(page.getByText('Your PR')).toBeVisible();
+      await expect
+        .element(page.getByText('Requested time unknown'))
+        .toBeVisible();
       await expect.element(page.getByText(/1\s+review pending/)).toBeVisible();
-      await expect.element(page.getByText(/1\s+open PR by you/)).toBeVisible();
+      await expect
+        .element(page.getByRole('link', { name: /^All 2/ }))
+        .toBeVisible();
       r.unmount();
       render(Page, {
         data: make('?group_by=repository', {
@@ -265,19 +266,6 @@ describe('/+page.svelte', () => {
         (s) => s.textContent,
       );
       expect(summaries[1]).toContain('1 pull request');
-    });
-
-    it('keeps an overlap labelled as a review request', async () => {
-      render(Page, {
-        data: make(
-          '',
-          flat([item({ sources: ['review_requested', 'authored'] })], {
-            counts: { ...mixedCounts(1, 1), total: 1 },
-          }),
-        ),
-      });
-      await expect.element(page.getByText('3h ago')).toBeVisible();
-      await expect.element(page.getByText('Your PR')).not.toBeInTheDocument();
     });
 
     it('words filtered-empty and partial states for a mixed inbox', async () => {

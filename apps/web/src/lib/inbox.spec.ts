@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hasOwnPRs,
   inboxApiParams,
   inboxHref,
   inboxNoun,
   inboxTotal,
-  isAuthoredOnly,
   parseInboxQuery,
   prHref,
   relativeTime,
@@ -67,26 +67,22 @@ describe('inboxApiParams', () => {
 });
 
 describe("the caller's own PRs", () => {
-  const counts = (authored: number) => ({
+  const counts = (pending: number) => ({
     total: 3,
-    pending: 2,
-    authored,
+    pending,
     status: { open: 3, approved: 0, changes_requested: 0 },
   });
-  it('tells authored-only items from review requests', () => {
-    expect(isAuthoredOnly({ sources: ['authored'] })).toBe(true);
-    expect(isAuthoredOnly({ sources: ['review_requested', 'authored'] })).toBe(
-      false,
-    );
-    expect(isAuthoredOnly({ sources: ['review_requested'] })).toBe(false);
+  it('tells a review-only inbox from one holding your PRs', () => {
+    expect(hasOwnPRs(counts(3))).toBe(false);
+    expect(hasOwnPRs(counts(2))).toBe(true);
   });
   it('keeps "reviews" for a review-only inbox', () => {
-    expect(inboxNoun(1, counts(0))).toBe('review');
-    expect(inboxNoun(2, counts(0))).toBe('reviews');
-    expect(inboxNoun(1, counts(1))).toBe('pull request');
-    expect(inboxNoun(4, counts(1))).toBe('pull requests');
+    expect(inboxNoun(1, counts(3))).toBe('review');
+    expect(inboxNoun(2, counts(3))).toBe('reviews');
+    expect(inboxNoun(1, counts(2))).toBe('pull request');
+    expect(inboxNoun(4, counts(2))).toBe('pull requests');
   });
   it('totals the whole inbox', () => {
-    expect(inboxTotal(counts(1))).toBe(3);
+    expect(inboxTotal(counts(2))).toBe(3);
   });
 });

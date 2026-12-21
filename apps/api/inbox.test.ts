@@ -9,7 +9,6 @@ import {
   inboxRequest,
   inboxStatuses,
   latestRequestTo,
-  MAX_AUTHORED,
   MAX_CANDIDATES,
 } from './inbox.ts';
 import type { InboxFlatResponse, InboxGroupedResponse } from './types.ts';
@@ -285,13 +284,11 @@ describe('GET /inbox', () => {
       additions: 1,
       deletions: 2,
       requested_at: '2026-03-01T00:00:00Z',
-      sources: ['review_requested'],
     });
     expect(body.items[3].requested_at).toBeNull();
     expect(body.counts).toEqual({
       total: 4,
       pending: 4,
-      authored: 0,
       status: { open: 2, changes_requested: 1, approved: 2 },
     });
     expect(body.repositories).toEqual([
@@ -1133,12 +1130,11 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
       deletions: 2,
       // nobody requested a review: no timestamp is made up
       requested_at: null,
-      sources: ['authored'],
     });
     expect(body.counts).toEqual({
       total: 2,
+      // the caller's own PRs aren't reviews anyone asked them for
       pending: 0,
-      authored: 2,
       status: { open: 1, changes_requested: 0, approved: 1 },
     });
     expect(body.repositories).toEqual([
@@ -1160,7 +1156,7 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     expect(v?.authored).not.toMatch(/draft/);
     expect(calls[0].query).toMatch(
       new RegExp(
-        `authored: search\\(query: \\$authored, type: ISSUE, first: ${MAX_AUTHORED}\\)`,
+        `authored: search\\(query: \\$authored, type: ISSUE, first: ${MAX_CANDIDATES}\\)`,
       ),
     );
     // the authored search reads no request events
@@ -1168,24 +1164,64 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     expect(authoredPart.split('matched:')[0]).not.toMatch(/timelineItems/);
   });
 
-  it("lists review requests first, in their order, then the caller's own PRs", async () => {
+  it("gives the caller's own PRs the same statuses, comments and filters as review requests", async () => {
+    stubGithub({
+      scope: [],
+      authored: [
+        mine({ number: 1 }), // waiting on review
+        mine({ number: 2, reviews: ['CHANGES_REQUESTED'], threads: [3] }),
+        mine({ number: 3, reviews: ['APPROVED', 'CHANGES_REQUESTED'] }),
+        // only commented on: still open, with its comments counted
+        mine({ number: 4, comments: 2, threads: [1, 1] }),
+      ],
+    });
+    const body = await flatBody();
+    const byNum = Object.fromEntries(
+      body.items.map((i) => [i.number, [i.statuses, i.comments]]),
+    );
+    expect(byNum).toEqual({
+      1: [['open'], 0],
+      2: [['changes_requested'], 3],
+      3: [['changes_requested', 'approved'], 0],
+      4: [['open'], 4],
+    });
+    expect(body.counts.status).toEqual({
+      open: 2,
+      changes_requested: 2,
+      approved: 1,
+    });
+    expect(keys(await flatBody('?status=changes_requested'))).toEqual([
+      'me/solo#3',
+      'me/solo#2',
+    ]);
+  });
+
+  it("orders the caller's own PRs with review requests by the same rules, as ordinary items", async () => {
     stubGithub({
       scope: sample,
       authored: [mine({ number: 5, repo: 'a/first' }), mine({ number: 6 })],
     });
     const body = await flatBody();
+    // dated requests first; then every null `requested_at` (o/b#4 is a review
+    // request with no known time) by repository, then number
     expect(keys(body)).toEqual([
       'o/a#3',
       'o/a#1',
       'o/b#2',
-      'o/b#4',
       'a/first#5',
       'me/solo#6',
+      'o/b#4',
     ]);
-    expect(body.items.slice(0, 4).map((i) => i.sources)).toEqual(
-      Array(4).fill(['review_requested']),
-    );
-    expect(body.counts).toMatchObject({ total: 6, pending: 4, authored: 2 });
+    // same item shape for every row: no source discriminator
+    const shape = Object.keys(body.items[0]).sort();
+    for (const it of body.items) expect(Object.keys(it).sort()).toEqual(shape);
+    expect(shape).not.toContain('sources');
+    expect(shape).not.toContain('reviewRequested');
+    expect(body.counts).toEqual({
+      total: 6,
+      pending: 4,
+      status: { open: 4, changes_requested: 1, approved: 2 },
+    });
     expect(body.repositories.map((r) => r.name)).toEqual([
       'a/first',
       'me/solo',
@@ -1207,9 +1243,8 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
       title: 'PR 2',
       statuses: ['approved'],
       requested_at: '2026-02-01T00:00:00Z',
-      sources: ['review_requested', 'authored'],
     });
-    expect(body.counts).toMatchObject({ total: 4, pending: 4, authored: 1 });
+    expect(body.counts).toMatchObject({ total: 4, pending: 4 });
     expect(body.counts.status.approved).toBe(2);
     expect(body.repositories).toEqual([
       { name: 'o/a', count: 2 },
@@ -1230,26 +1265,26 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     });
     const body = await flatBody();
     expect(keys(body)).toEqual(['me/solo#5', 'me/solo#1']);
-    expect(body.counts).toMatchObject({ total: 2, authored: 2 });
+    expect(body.counts).toMatchObject({ total: 2, pending: 0 });
     expect(body.complete).toBe(true);
   });
 
-  it("doesn't add another author's PR that is in the review scope as authored", async () => {
+  it("doesn't add another author's PR that is in the review scope twice", async () => {
     stubGithub({
       scope: [sample[0]],
       authored: [{ ...sample[0], author: 'alice' }],
     });
     const body = await flatBody();
     expect(body.items).toHaveLength(1);
-    expect(body.items[0].sources).toEqual(['review_requested']);
-    expect(body.counts.authored).toBe(0);
+    expect(body.items[0].requested_at).toBe('2026-03-01T00:00:00Z');
+    expect(body.counts).toMatchObject({ total: 1, pending: 1 });
   });
 
   it('keeps the review-only inbox unchanged when the caller has no open PRs', async () => {
     stubGithub({ scope: sample });
     const body = await flatBody();
     expect(keys(body)).toEqual(['o/a#3', 'o/a#1', 'o/b#2', 'o/b#4']);
-    expect(body.counts).toMatchObject({ total: 4, pending: 4, authored: 0 });
+    expect(body.counts).toMatchObject({ total: 4, pending: 4 });
     expect(body.complete).toBe(true);
   });
 
@@ -1260,7 +1295,6 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     expect(body.counts).toEqual({
       total: 0,
       pending: 0,
-      authored: 0,
       status: { open: 0, changes_requested: 0, approved: 0 },
     });
     expect(body.pagination).toMatchObject({ total: 0, total_pages: 0 });
@@ -1279,7 +1313,7 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     });
     const by = async (qs: string) => keys(await flatBody(qs));
     expect(await by('?status=approved')).toEqual(['o/a#3', 'o/b#2', 'o/a#8']);
-    expect(await by('?repo=o/b')).toEqual(['o/b#2', 'o/b#4', 'o/b#9']);
+    expect(await by('?repo=o/b')).toEqual(['o/b#2', 'o/b#9', 'o/b#4']);
     // q narrows each source with its own scoped search
     const q = await flatBody('?q=foo');
     expect(keys(q)).toEqual(['o/a#1', 'o/b#9']);
@@ -1291,10 +1325,7 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
     ).json()) as InboxGroupedResponse;
     expect(
       p2.groups.map((g) => [g.repository, g.items.map((i) => i.number)]),
-    ).toEqual([
-      ['o/a', [8]],
-      ['o/b', [9]],
-    ]);
+    ).toEqual([['o/b', [9, 4]]]);
     expect(p2.pagination).toMatchObject({ total: 6, total_pages: 2 });
   });
 
@@ -1343,7 +1374,7 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
   });
 
   describe('partial and failed reads', () => {
-    it('is incomplete past the authored read cap', async () => {
+    it('is incomplete past what the own-PR search read', async () => {
       stubGithub({
         scope: [],
         authored: [mine({ number: 1 })],
@@ -1455,7 +1486,7 @@ describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0].matchOnly).toBe(false);
       expect(keys(fresh)).toEqual(['o/a#1', 'me/solo#3']);
-      expect(fresh.counts).toMatchObject({ total: 2, pending: 1, authored: 1 });
+      expect(fresh.counts).toMatchObject({ total: 2, pending: 1 });
       // the fresh read is what later ordinary loads get
       expect(keys(await flatBody())).toEqual(['o/a#1', 'me/solo#3']);
       expect(calls).toHaveLength(1);

@@ -11,7 +11,6 @@ const inbox = {
   counts: {
     total: 0,
     pending: 0,
-    authored: 0,
     status: { open: 0, approved: 0, changes_requested: 0 },
   },
   repositories: [],

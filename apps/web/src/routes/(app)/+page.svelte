@@ -4,6 +4,7 @@
   import Expandable from '#components/expandable/expandable.svelte';
   import InboxRow from '#components/inboxRow/inboxRow.svelte';
   import {
+    hasOwnPRs,
     INBOX_STATUSES,
     inboxHref,
     inboxNoun,
@@ -20,7 +21,6 @@
   const now = Date.now();
   const filtered = $derived(Boolean(query.status || query.repo || query.q));
   const returnTo = $derived(inboxHref(query, { page: query.page }));
-  const authored = $derived(inbox?.counts.authored ?? 0);
   const showing = $derived(
     inbox === null
       ? 0
@@ -60,7 +60,7 @@
       <div class="title-row">
         <div>
           <h1>Review Inbox</h1>
-          <p class="subtitle">Reviews requested of you{authored > 0 ? ', and your open pull requests' : ''}</p>
+          <p class="subtitle">Reviews requested of you{inbox && hasOwnPRs(inbox.counts) ? ', and your open pull requests' : ''}</p>
         </div>
         <nav class="segmented" aria-label="Layout">
           <a href={inboxHref(query, { group: 'none' })} aria-current={query.group === 'none' ? 'true' : undefined}>Flat</a>
@@ -101,9 +101,7 @@
               </a>
             {/each}
           </nav>
-          <p class="pending">
-            <strong>{inbox.counts.pending}</strong> {inbox.counts.pending === 1 ? 'review' : 'reviews'} pending{#if authored > 0}<span class="own-count">{' · '}<strong>{authored}</strong> {authored === 1 ? 'open PR' : 'open PRs'} by you</span>{/if}
-          </p>
+          <p class="pending"><strong>{inbox.counts.pending}</strong> {inbox.counts.pending === 1 ? 'review' : 'reviews'} pending</p>
         {/if}
       </div>
     </header>

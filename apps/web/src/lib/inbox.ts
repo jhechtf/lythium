@@ -1,7 +1,6 @@
 import type {
   InboxCounts,
   InboxGroupBy,
-  InboxItem,
   InboxStatus,
 } from '@lythium/api/types';
 
@@ -84,23 +83,20 @@ export function inboxApiParams(
   return params;
 }
 
-/** The caller's own PR that nobody asked them to review. */
-export function isAuthoredOnly(item: Pick<InboxItem, 'sources'>): boolean {
-  const sources = item.sources ?? [];
-  return sources.includes('authored') && !sources.includes('review_requested');
-}
-
 /** Everything in the inbox; `pending` from an API without `total`. */
 export const inboxTotal = (counts: InboxCounts): number =>
   counts.total ?? counts.pending;
+
+/** Whether the inbox holds PRs besides review requests (the caller's own). */
+export const hasOwnPRs = (counts: InboxCounts): boolean =>
+  inboxTotal(counts) > counts.pending;
 
 /**
  * "review"/"reviews" for an inbox of review requests only, as before; once the
  * caller's own PRs are in it, "pull request(s)", since those aren't reviews.
  */
 export function inboxNoun(n: number, counts: InboxCounts): string {
-  if ((counts.authored ?? 0) > 0)
-    return n === 1 ? 'pull request' : 'pull requests';
+  if (hasOwnPRs(counts)) return n === 1 ? 'pull request' : 'pull requests';
   return n === 1 ? 'review' : 'reviews';
 }
 

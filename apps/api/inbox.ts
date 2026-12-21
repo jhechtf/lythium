@@ -12,38 +12,16 @@ import type {
   InboxItem,
   InboxRepository,
   InboxResponse,
-  InboxSource,
   InboxStatus,
 } from './types.ts';
 
 /**
- * Review inbox (LYT-59): PRs awaiting the caller's review, with the caller's
- * token, read with ONE GitHub GraphQL request (search + per-PR metadata +
- * viewer), so the number of outbound calls doesn't grow with the inbox. REST
- * fan-out (details, reviews and timeline per PR) cost 300-400 subrequests for
- * 100 PRs, past what a Workers invocation allows.
- *
- * Decisions:
- * - The candidate set is always the scope search, plus (LYT-109) the caller's
- *   own open PRs: a second, smaller scope search (`author:@me`) in the same
- *   request. Its hits are kept only when GitHub's node says the viewer wrote
- *   them and they are still open, so a stale search index can't add another
- *   author's PR or a closed one. A PR in both is one item with the review
- *   request's metadata. Authored-only items have no `requested_at`.
- * - A `q` is one more search per scope (scope + q) in the same request whose
- *   hits are intersected with the candidates, so no `q` can widen the inbox. `q` is GitHub search syntax, but qualifiers and
- *   operators that could change the scope (`is:`, `review-requested:`, `OR`,
- *   parentheses…) → 400.
- * - Counts, pending total and repositories cover the whole inbox, ignoring
- *   filters and paging.
- * - At most `MAX_CANDIDATES` PRs are read (one search page); anything beyond
- *   that, a node GitHub couldn't return, or a list cut at its bound sets
- *   `complete: false`. A failed GraphQL read is an error, never an empty inbox.
+ * Review inbox (LYT-59): open PRs awaiting the caller's review and the caller's
+ * own open PRs, read with ONE GitHub GraphQL request. Decisions: apps/api/CLAUDE.md.
  */
 
+/** One page per search (GitHub's maximum). */
 export const MAX_CANDIDATES = 100;
-/** The caller's own open PRs read alongside the review requests (one page). */
-export const MAX_AUTHORED = 50;
 const DEFAULT_PER_PAGE = 25;
 const MAX_PER_PAGE = 100;
 const MAX_Q_LENGTH = 256;
@@ -68,7 +46,7 @@ const STATUSES: readonly InboxStatus[] = [
 
 const SCOPE =
   'is:pr is:open archived:false review-requested:@me sort:updated-desc';
-// Drafts are included, as they are for review requests.
+// The caller's own open PRs, drafts included as for review requests.
 const AUTHORED_SCOPE =
   'is:pr is:open archived:false author:@me sort:updated-desc';
 
@@ -104,7 +82,7 @@ const PR_FIELDS = `number
 const MATCH_SEARCHES = `matched: search(query: $match, type: ISSUE, first: ${MAX_CANDIDATES}) @include(if: $hasMatch) {
     ${MATCHED_FIELDS}
   }
-  matchedAuthored: search(query: $authoredMatch, type: ISSUE, first: ${MAX_AUTHORED}) @include(if: $hasMatch) {
+  matchedAuthored: search(query: $authoredMatch, type: ISSUE, first: ${MAX_CANDIDATES}) @include(if: $hasMatch) {
     ${MATCHED_FIELDS}
   }`;
 
@@ -128,7 +106,7 @@ export const INBOX_QUERY = `query Inbox($scope: String!, $authored: String!, $ma
       }
     }
   }
-  authored: search(query: $authored, type: ISSUE, first: ${MAX_AUTHORED}) {
+  authored: search(query: $authored, type: ISSUE, first: ${MAX_CANDIDATES}) {
     issueCount
     nodes {
       ... on PullRequest {
@@ -293,9 +271,16 @@ function cacheSetMatch(
 
 type Enriched = Omit<InboxItem, 'repository' | 'number'>;
 
+/**
+ * An inbox item plus whether review is requested of the caller. That stays
+ * internal: it only decides `requested_at` and the `pending` count.
+ */
+type Candidate = Pick<InboxItem, 'repository' | 'number'> &
+  Enriched & { reviewRequested: boolean };
+
 interface Snapshot {
   viewer: string;
-  items: (Pick<InboxItem, 'repository' | 'number'> & Enriched)[];
+  items: Candidate[];
   /** Keys of the `q` search's hits; null without a `q`. */
   matchedKeys: Set<string> | null;
   /** More matches than were read, a node was unreadable, or a list was cut. */
@@ -348,14 +333,14 @@ export function inboxStatuses(latest: { state?: unknown }[]): InboxStatus[] {
 
 /**
  * A PR node → an item; `truncated` when its review list was cut short, or the
- * request window was cut without the viewer's request in it. An `authored`
- * node has no request events: its `requested_at` is null, never made up.
+ * request window was cut without the viewer's request in it. Only review
+ * requests read request events; the caller's own PRs get `requested_at: null`.
  */
 function parsePR(
   node: unknown,
   viewerLogin: string,
-  source: InboxSource,
-): { item: Snapshot['items'][number]; truncated: boolean } | null {
+  reviewRequested: boolean,
+): { item: Candidate; truncated: boolean } | null {
   const n = obj(node);
   const repository = obj(n?.repository)?.nameWithOwner;
   if (!n || typeof repository !== 'string' || typeof n.number !== 'number')
@@ -372,12 +357,13 @@ function parsePR(
   // Only a cut review list changes what's reported (statuses). A cut thread
   // list just makes `comments` a lower bound, so it doesn't mark the inbox
   // incomplete: one big PR would otherwise do that for as long as it's listed.
-  const requestedAt =
-    source === 'review_requested' ? latestRequestTo(events, viewerLogin) : null;
+  const requestedAt = reviewRequested
+    ? latestRequestTo(events, viewerLogin)
+    : null;
   // The viewer's request may be older than the newest events read: then
   // `requested_at` is unknown, not absent. Finding it in the window is exact.
   const requestWindowCut =
-    source === 'review_requested' &&
+    reviewRequested &&
     requestedAt === null &&
     num(timeline?.totalCount) > events.length;
   const truncated =
@@ -405,12 +391,12 @@ function parsePR(
       additions: num(n.additions),
       deletions: num(n.deletions),
       requested_at: requestedAt,
-      sources: [source],
+      reviewRequested,
     },
   };
 }
 
-/** GitHub's own view of an authored hit: the viewer wrote it and it is open. */
+/** GitHub's own view of an own-PR hit: the viewer wrote it and it is open. */
 const isOwnOpen = (node: unknown, viewerLogin: string) => {
   const n = obj(node);
   const author = obj(n?.author)?.login;
@@ -439,49 +425,44 @@ function parseScope(
   const scope = obj(data.scope);
   const authored = obj(data.authored);
   if (typeof login !== 'string' || !scope) return null;
-  // A missing authored search is a malformed answer, unless GitHub reported
+  // A missing own-PR search is a malformed answer, unless GitHub reported
   // errors: then the review requests still stand and the inbox is partial.
   if (!authored && !hadErrors) return null;
   const nodes = list(scope.nodes);
   const items: Snapshot['items'] = [];
-  const byKey = new Map<string, Snapshot['items'][number]>();
+  const seen = new Set<string>();
   let partial =
     hadErrors ||
     !authored ||
     num(scope.issueCount) > nodes.length ||
     num(authored.issueCount) > list(authored.nodes).length;
   for (const node of nodes) {
-    const pr = parsePR(node, login, 'review_requested');
+    const pr = parsePR(node, login, true);
     if (!pr) partial = true;
-    else if (!byKey.has(keyOf(pr.item))) {
+    else if (!seen.has(keyOf(pr.item))) {
       items.push(pr.item);
-      byKey.set(keyOf(pr.item), pr.item);
+      seen.add(keyOf(pr.item));
       if (pr.truncated) partial = true;
     }
   }
   for (const node of list(authored?.nodes)) {
-    const pr = parsePR(node, login, 'authored');
+    const pr = parsePR(node, login, false);
     if (!pr) {
       partial = true;
       continue;
     }
-    // Not the viewer's, or no longer open: not an authored inbox item.
-    if (!isOwnOpen(node, login)) continue;
-    const seen = byKey.get(keyOf(pr.item));
-    if (seen) {
-      // Keep the review request's metadata and place; just note both.
-      if (!seen.sources.includes('authored')) seen.sources.push('authored');
-      continue;
-    }
+    // Not the viewer's or no longer open; or already in as a review request,
+    // which keeps its request metadata.
+    if (!isOwnOpen(node, login) || seen.has(keyOf(pr.item))) continue;
     items.push(pr.item);
-    byKey.set(keyOf(pr.item), pr.item);
+    seen.add(keyOf(pr.item));
     if (pr.truncated) partial = true;
   }
   return { viewer: login, items, partial };
 }
 
 /**
- * Hit keys of both `q` searches (review scope + q, authored scope + q). They
+ * Hit keys of both `q` searches (review scope + q, own-PR scope + q). They
  * only ever narrow: the keys are intersected with the candidates.
  */
 function parseMatch(
@@ -568,11 +549,7 @@ const failure = (status: number): FetchResult => ({
   headers: new Headers(),
 });
 
-const isReview = (it: InboxItem) => it.sources.includes('review_requested');
-
-/** Review requests in their order, then the caller's own PRs. */
-const compareItems = (a: InboxItem, b: InboxItem) => {
-  if (isReview(a) !== isReview(b)) return isReview(a) ? -1 : 1;
+const compareItems = (a: Candidate, b: Candidate) => {
   if (a.requested_at !== b.requested_at) {
     if (a.requested_at === null) return 1;
     if (b.requested_at === null) return -1;
@@ -670,13 +647,11 @@ export const inboxRoutes = new Hono().get('/inbox', async (c) => {
   const counts = {
     total: all.length,
     pending: 0,
-    authored: 0,
     status: { open: 0, changes_requested: 0, approved: 0 },
   };
   const repoCounts = new Map<string, InboxRepository>();
   for (const it of all) {
-    if (isReview(it)) counts.pending++;
-    if (it.sources.includes('authored')) counts.authored++;
+    if (it.reviewRequested) counts.pending++;
     for (const s of it.statuses) counts.status[s]++;
     const k = it.repository.toLowerCase();
     const r = repoCounts.get(k);
@@ -697,7 +672,9 @@ export const inboxRoutes = new Hono().get('/inbox', async (c) => {
   );
 
   const total = filtered.length;
-  const slice = filtered.slice((page - 1) * perPage, page * perPage);
+  const slice: InboxItem[] = filtered
+    .slice((page - 1) * perPage, page * perPage)
+    .map(({ reviewRequested: _, ...item }) => item);
   const base = {
     counts,
     repositories,
