@@ -1,6 +1,7 @@
-name: Run Database Migrations
+name: Migrate and Deploy
 
-# Promotes migrations e2e -> production for the exact commit CI just validated on main.
+# Promotes migrations e2e -> staging -> production for the exact commit CI just validated on main,
+# and deploys staging right after its migration (docs/staging.md).
 # Migrations are idempotent, so every successful main CI run promotes (a no-op when nothing is pending).
 # `workflow_run` is used (rather than `push`) so no database is touched until required CI passed.
 on:
@@ -8,11 +9,6 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
-
-# One promotion at a time; queue (never cancel) so an in-flight migration is not interrupted.
-concurrency:
-  group: db-migrate
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -28,6 +24,11 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     environment: e2e
+    # Queue per database, not per workflow, so a production run waiting for approval
+    # can't hold up e2e or staging. Never cancel a running migration.
+    concurrency:
+      group: db-migrate-e2e
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,6 +62,9 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: db-migrate-staging
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -83,12 +87,84 @@ jobs:
         env:
           DB_URL: ${{ secrets.DB_URL }}
 
+  deploy-staging:
+    name: Deploy staging
+    # Runs only after the staging migration succeeds, so new code never meets an old schema.
+    needs: [migrate-staging]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      # A run that starts after a newer one finished would roll staging back; skip it.
+      - name: Check that the commit is still main's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$main_sha" = "$HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: main is at $main_sha, not $HEAD_SHA."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.head.outputs.current == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        if: steps.head.outputs.current == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.head.outputs.current == 'true'
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      # Cloudflare credentials go only to the deploy steps, never to install scripts.
+      - name: Install dependencies
+        if: steps.head.outputs.current == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # The API goes before the web app, which calls it through a service binding.
+      - name: Deploy API
+        if: steps.head.outputs.current == 'true'
+        run: pnpm --filter @lythium/api deploy:staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy webhook service
+        if: steps.head.outputs.current == 'true'
+        run: pnpm --filter @lythium/github-app deploy:staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy web
+        if: steps.head.outputs.current == 'true'
+        run: pnpm --filter web deploy:staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
   migrate-production:
     name: Migrate production
     needs: migrate-staging
     runs-on: ubuntu-latest
     # Approval is enforced by the environment's protection rules.
     environment: production
+    concurrency:
+      group: db-migrate-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
