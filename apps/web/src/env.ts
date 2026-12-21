@@ -1,5 +1,6 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
 import { building } from '$app/env';
+import { parseCallbackUrls } from '#lib/server/oauth.ts';
 
 /** A required, non-empty string. Not needed to build, only to run. */
 const required = (name: string) => (value: string | undefined) => {
@@ -21,7 +22,13 @@ export const variables = defineEnvVars({
     description: 'Client secret of the Lythium GitHub App.',
   },
   GITHUB_OAUTH_CALLBACK_URLS: {
-    schema: (value: string | undefined) => value ?? '',
+    schema: (value: string | undefined) => {
+      if (value?.trim() && !building && !parseCallbackUrls(value))
+        throw new Error(
+          'GITHUB_OAUTH_CALLBACK_URLS is invalid: expected comma-separated `https://<host>/auth/github/callback` URLs, one per origin, with no trailing slash',
+        );
+      return value ?? '';
+    },
     description:
       'Optional. Comma-separated GitHub callback URLs, one per origin this deployment serves (each `<origin>/auth/github/callback`, registered on the App). When set, sign-in sends the matching one as redirect_uri and refuses other origins; when empty, GitHub uses the App default.',
   },
