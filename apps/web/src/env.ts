@@ -1,6 +1,6 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
-import { building } from '$app/env';
 import { parseCallbackUrls } from '#lib/server/oauth.ts';
+import { building } from '$app/env';
 
 /** A required, non-empty string. Not needed to build, only to run. */
 const required = (name: string) => (value: string | undefined) => {
