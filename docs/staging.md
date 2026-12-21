@@ -29,8 +29,10 @@ The `staging` environment in the repository settings needs:
 | Name | Kind | Value |
 | --- | --- | --- |
 | `DB_URL` | Secret | Direct (unpooled) connection string for the Neon `staging` branch |
-| `CLOUDFLARE_API_TOKEN` | Secret | API token with **Account › Workers Scripts › Edit** on the Lythium account |
+| `CLOUDFLARE_API_TOKEN` | Secret | Account API token with the Workers **Editor** role, scoped to the three staging Workers only |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare account ID |
+
+`Editor` replaces the legacy "Workers Scripts › Edit" permission. It can deploy existing Workers but not create them, so if a staging Worker is ever recreated, give the token product-level `Admin` for that first deploy. Bindings such as Hyperdrive need no extra permission.
 
 ## Worker secrets
 
