@@ -3,7 +3,13 @@
   import Badge from '#components/badge/badge.svelte';
   import Expandable from '#components/expandable/expandable.svelte';
   import InboxRow from '#components/inboxRow/inboxRow.svelte';
-  import { INBOX_STATUSES, inboxHref, STATUS_LABELS } from '#lib/inbox.ts';
+  import {
+    INBOX_STATUSES,
+    inboxHref,
+    inboxNoun,
+    inboxTotal,
+    STATUS_LABELS,
+  } from '#lib/inbox.ts';
   import { navigating } from '$app/state';
 
   let { data } = $props();
@@ -14,6 +20,7 @@
   const now = Date.now();
   const filtered = $derived(Boolean(query.status || query.repo || query.q));
   const returnTo = $derived(inboxHref(query, { page: query.page }));
+  const authored = $derived(inbox?.counts.authored ?? 0);
   const showing = $derived(
     inbox === null
       ? 0
@@ -34,7 +41,7 @@
       <ul class="repos">
         <li>
           <a href={inboxHref(query, { repo: null })} aria-current={query.repo ? undefined : 'page'}>
-            <span>All repositories</span><span class="count">{inbox.counts.pending}</span>
+            <span>All repositories</span><span class="count">{inboxTotal(inbox.counts)}</span>
           </a>
         </li>
         {#each inbox.repositories as repo (repo.name)}
@@ -53,7 +60,7 @@
       <div class="title-row">
         <div>
           <h1>Review Inbox</h1>
-          <p class="subtitle">Reviews requested of you</p>
+          <p class="subtitle">Reviews requested of you{authored > 0 ? ', and your open pull requests' : ''}</p>
         </div>
         <nav class="segmented" aria-label="Layout">
           <a href={inboxHref(query, { group: 'none' })} aria-current={query.group === 'none' ? 'true' : undefined}>Flat</a>
@@ -86,7 +93,7 @@
         {#if inbox}
           <nav class="chips" aria-label="Review status">
             <a class="chip all" href={inboxHref(query, { status: null })} aria-current={query.status ? undefined : 'true'}>
-              All <span>{inbox.counts.pending}</span>
+              All <span>{inboxTotal(inbox.counts)}</span>
             </a>
             {#each INBOX_STATUSES as status (status)}
               <a class="chip {status}" href={inboxHref(query, { status })} aria-current={query.status === status ? 'true' : undefined}>
@@ -94,7 +101,9 @@
               </a>
             {/each}
           </nav>
-          <p class="pending"><strong>{inbox.counts.pending}</strong> {inbox.counts.pending === 1 ? 'review' : 'reviews'} pending</p>
+          <p class="pending">
+            <strong>{inbox.counts.pending}</strong> {inbox.counts.pending === 1 ? 'review' : 'reviews'} pending{#if authored > 0}<span class="own-count">{' · '}<strong>{authored}</strong> {authored === 1 ? 'open PR' : 'open PRs'} by you</span>{/if}
+          </p>
         {/if}
       </div>
     </header>
@@ -116,14 +125,14 @@
     {:else if inbox}
       {#if !inbox.complete}
         <div class="notice" role="status">
-          This inbox is partial: some reviews were not loaded, so counts may be lower than they really are.
+          This inbox is partial: some {inboxNoun(2, inbox.counts)} were not loaded, so counts may be lower than they really are.
         </div>
       {/if}
 
       {#if inbox.pagination.total === 0}
         <div class="empty">
           {#if filtered}
-            <p><strong>No reviews match these filters.</strong></p>
+            <p><strong>No {inboxNoun(2, inbox.counts)} match these filters.</strong></p>
             <a class="action" href="/">Clear filters</a>
           {:else}
             <p><strong>Your inbox is empty.</strong></p>
@@ -153,7 +162,7 @@
                 {#snippet header({ open })}
                   {#if open}<ChevronDownIcon size="16" aria-hidden="true" />{:else}<ChevronRightIcon size="16" aria-hidden="true" />{/if}
                   <span class="group-name">{group.repository}</span>
-                  <Badge class="group-count">{group.items.length} {group.items.length === 1 ? 'review' : 'reviews'}<span class="sr-only"> on this page</span></Badge>
+                  <Badge class="group-count">{group.items.length} {inboxNoun(group.items.length, inbox.counts)}<span class="sr-only"> on this page</span></Badge>
                 {/snippet}
                 <ul>
                   {#each group.items as item (item.number)}
@@ -169,7 +178,7 @@
       {#if inbox.pagination.total > 0}
         <nav class="pagination" aria-label="Pagination">
           <span>
-            Page {inbox.pagination.page} of {inbox.pagination.total_pages} · {inbox.pagination.total} {inbox.pagination.total === 1 ? 'review' : 'reviews'}{filtered ? ' matching' : ''}
+            Page {inbox.pagination.page} of {inbox.pagination.total_pages} · {inbox.pagination.total} {inboxNoun(inbox.pagination.total, inbox.counts)}{filtered ? ' matching' : ''}
           </span>
           <span class="flex gap-3">
             {#if inbox.pagination.page > 1}

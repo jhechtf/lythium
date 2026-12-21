@@ -12,6 +12,7 @@ import type {
   InboxItem,
   InboxRepository,
   InboxResponse,
+  InboxSource,
   InboxStatus,
 } from './types.ts';
 
@@ -23,9 +24,14 @@ import type {
  * 100 PRs, past what a Workers invocation allows.
  *
  * Decisions:
- * - The candidate set is always the scope search. A `q` is a second search
- *   (scope + q) in the same request whose hits are intersected with it, so no
- *   `q` can widen the inbox. `q` is GitHub search syntax, but qualifiers and
+ * - The candidate set is always the scope search, plus (LYT-109) the caller's
+ *   own open PRs: a second, smaller scope search (`author:@me`) in the same
+ *   request. Its hits are kept only when GitHub's node says the viewer wrote
+ *   them and they are still open, so a stale search index can't add another
+ *   author's PR or a closed one. A PR in both is one item with the review
+ *   request's metadata. Authored-only items have no `requested_at`.
+ * - A `q` is one more search per scope (scope + q) in the same request whose
+ *   hits are intersected with the candidates, so no `q` can widen the inbox. `q` is GitHub search syntax, but qualifiers and
  *   operators that could change the scope (`is:`, `review-requested:`, `OR`,
  *   parentheses…) → 400.
  * - Counts, pending total and repositories cover the whole inbox, ignoring
@@ -36,6 +42,8 @@ import type {
  */
 
 export const MAX_CANDIDATES = 100;
+/** The caller's own open PRs read alongside the review requests (one page). */
+export const MAX_AUTHORED = 50;
 const DEFAULT_PER_PAGE = 25;
 const MAX_PER_PAGE = 100;
 const MAX_Q_LENGTH = 256;
@@ -60,6 +68,9 @@ const STATUSES: readonly InboxStatus[] = [
 
 const SCOPE =
   'is:pr is:open archived:false review-requested:@me sort:updated-desc';
+// Drafts are included, as they are for review requests.
+const AUTHORED_SCOPE =
+  'is:pr is:open archived:false author:@me sort:updated-desc';
 
 // Anything that could turn the scope into something else.
 const SCOPE_BREAKING =
@@ -73,14 +84,7 @@ const MATCHED_FIELDS = `issueCount
 // `latestOpinionatedReviews`: each reviewer's latest APPROVED / CHANGES_REQUESTED
 // / DISMISSED review, so a later COMMENTED review doesn't erase a decision and
 // a dismissed one no longer counts.
-export const INBOX_QUERY = `query Inbox($scope: String!, $match: String!, $hasMatch: Boolean!) {
-  viewer { login }
-  rateLimit { cost remaining resetAt }
-  scope: search(query: $scope, type: ISSUE, first: ${MAX_CANDIDATES}) {
-    issueCount
-    nodes {
-      ... on PullRequest {
-        number
+const PR_FIELDS = `number
         title
         url
         additions
@@ -95,7 +99,23 @@ export const INBOX_QUERY = `query Inbox($scope: String!, $match: String!, $hasMa
         latestOpinionatedReviews(first: ${REVIEWS_BOUND}) {
           totalCount
           nodes { state }
-        }
+        }`;
+
+const MATCH_SEARCHES = `matched: search(query: $match, type: ISSUE, first: ${MAX_CANDIDATES}) @include(if: $hasMatch) {
+    ${MATCHED_FIELDS}
+  }
+  matchedAuthored: search(query: $authoredMatch, type: ISSUE, first: ${MAX_AUTHORED}) @include(if: $hasMatch) {
+    ${MATCHED_FIELDS}
+  }`;
+
+export const INBOX_QUERY = `query Inbox($scope: String!, $authored: String!, $match: String!, $authoredMatch: String!, $hasMatch: Boolean!) {
+  viewer { login }
+  rateLimit { cost remaining resetAt }
+  scope: search(query: $scope, type: ISSUE, first: ${MAX_CANDIDATES}) {
+    issueCount
+    nodes {
+      ... on PullRequest {
+        ${PR_FIELDS}
         timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: ${REQUEST_EVENTS_BOUND}) {
           totalCount
           nodes {
@@ -108,24 +128,36 @@ export const INBOX_QUERY = `query Inbox($scope: String!, $match: String!, $hasMa
       }
     }
   }
-  matched: search(query: $match, type: ISSUE, first: ${MAX_CANDIDATES}) @include(if: $hasMatch) {
-    ${MATCHED_FIELDS}
+  authored: search(query: $authored, type: ISSUE, first: ${MAX_AUTHORED}) {
+    issueCount
+    nodes {
+      ... on PullRequest {
+        ${PR_FIELDS}
+        state
+      }
+    }
   }
+  ${MATCH_SEARCHES}
 }`;
 
 /** A `q` miss with a warm scope reads only the hits: no per-PR metadata. */
-export const MATCH_QUERY = `query InboxMatch($match: String!) {
-  matched: search(query: $match, type: ISSUE, first: ${MAX_CANDIDATES}) {
-    ${MATCHED_FIELDS}
-  }
+export const MATCH_QUERY = `query InboxMatch($match: String!, $authoredMatch: String!, $hasMatch: Boolean = true) {
+  ${MATCH_SEARCHES}
 }`;
+
+/** The `q` searches: each scope narrowed by `q`. */
+const matchVariables = (q: string) => ({
+  match: q ? `${SCOPE} ${q}` : '',
+  authoredMatch: q ? `${AUTHORED_SCOPE} ${q}` : '',
+});
 
 /** The exact request `GET /inbox` sends for a `q` (shared with the measure script). */
 export const inboxRequest = (q: string) => ({
   query: INBOX_QUERY,
   variables: {
     scope: SCOPE,
-    match: q ? `${SCOPE} ${q}` : '',
+    authored: AUTHORED_SCOPE,
+    ...matchVariables(q),
     hasMatch: q !== '',
   },
 });
@@ -314,10 +346,15 @@ export function inboxStatuses(latest: { state?: unknown }[]): InboxStatus[] {
   return out.length > 0 ? out : ['open'];
 }
 
-/** A PR node → an item; `truncated` when its review list was cut short, or the request window was cut without the viewer's request in it. */
+/**
+ * A PR node → an item; `truncated` when its review list was cut short, or the
+ * request window was cut without the viewer's request in it. An `authored`
+ * node has no request events: its `requested_at` is null, never made up.
+ */
 function parsePR(
   node: unknown,
   viewerLogin: string,
+  source: InboxSource,
 ): { item: Snapshot['items'][number]; truncated: boolean } | null {
   const n = obj(node);
   const repository = obj(n?.repository)?.nameWithOwner;
@@ -335,11 +372,14 @@ function parsePR(
   // Only a cut review list changes what's reported (statuses). A cut thread
   // list just makes `comments` a lower bound, so it doesn't mark the inbox
   // incomplete: one big PR would otherwise do that for as long as it's listed.
-  const requestedAt = latestRequestTo(events, viewerLogin);
+  const requestedAt =
+    source === 'review_requested' ? latestRequestTo(events, viewerLogin) : null;
   // The viewer's request may be older than the newest events read: then
   // `requested_at` is unknown, not absent. Finding it in the window is exact.
   const requestWindowCut =
-    requestedAt === null && num(timeline?.totalCount) > events.length;
+    source === 'review_requested' &&
+    requestedAt === null &&
+    num(timeline?.totalCount) > events.length;
   const truncated =
     num(reviews?.totalCount) > reviewNodes.length || requestWindowCut;
 
@@ -365,9 +405,21 @@ function parsePR(
       additions: num(n.additions),
       deletions: num(n.deletions),
       requested_at: requestedAt,
+      sources: [source],
     },
   };
 }
+
+/** GitHub's own view of an authored hit: the viewer wrote it and it is open. */
+const isOwnOpen = (node: unknown, viewerLogin: string) => {
+  const n = obj(node);
+  const author = obj(n?.author)?.login;
+  return (
+    n?.state === 'OPEN' &&
+    typeof author === 'string' &&
+    author.toLowerCase() === viewerLogin.toLowerCase()
+  );
+};
 
 type Loaded =
   { ok: true; snapshot: Snapshot } | { ok: false; result: FetchResult };
@@ -385,33 +437,76 @@ function parseScope(
 ): ScopeSnap | null {
   const login = obj(data.viewer)?.login;
   const scope = obj(data.scope);
+  const authored = obj(data.authored);
   if (typeof login !== 'string' || !scope) return null;
+  // A missing authored search is a malformed answer, unless GitHub reported
+  // errors: then the review requests still stand and the inbox is partial.
+  if (!authored && !hadErrors) return null;
   const nodes = list(scope.nodes);
   const items: Snapshot['items'] = [];
-  let partial = hadErrors || num(scope.issueCount) > nodes.length;
+  const byKey = new Map<string, Snapshot['items'][number]>();
+  let partial =
+    hadErrors ||
+    !authored ||
+    num(scope.issueCount) > nodes.length ||
+    num(authored.issueCount) > list(authored.nodes).length;
   for (const node of nodes) {
-    const pr = parsePR(node, login);
+    const pr = parsePR(node, login, 'review_requested');
     if (!pr) partial = true;
-    else {
+    else if (!byKey.has(keyOf(pr.item))) {
       items.push(pr.item);
+      byKey.set(keyOf(pr.item), pr.item);
       if (pr.truncated) partial = true;
     }
+  }
+  for (const node of list(authored?.nodes)) {
+    const pr = parsePR(node, login, 'authored');
+    if (!pr) {
+      partial = true;
+      continue;
+    }
+    // Not the viewer's, or no longer open: not an authored inbox item.
+    if (!isOwnOpen(node, login)) continue;
+    const seen = byKey.get(keyOf(pr.item));
+    if (seen) {
+      // Keep the review request's metadata and place; just note both.
+      if (!seen.sources.includes('authored')) seen.sources.push('authored');
+      continue;
+    }
+    items.push(pr.item);
+    byKey.set(keyOf(pr.item), pr.item);
+    if (pr.truncated) partial = true;
   }
   return { viewer: login, items, partial };
 }
 
-function parseMatch(data: unknown, hadErrors: boolean): MatchSnap | null {
-  const matched = obj(data);
-  if (!matched) return null;
-  const nodes = list(matched.nodes);
+/**
+ * Hit keys of both `q` searches (review scope + q, authored scope + q). They
+ * only ever narrow: the keys are intersected with the candidates.
+ */
+function parseMatch(
+  data: Record<string, unknown>,
+  hadErrors: boolean,
+): MatchSnap | null {
   const keys = new Set<string>();
-  let partial = hadErrors || num(matched.issueCount) > nodes.length;
-  for (const node of nodes) {
-    const n = obj(node);
-    const repo = obj(n?.repository)?.nameWithOwner;
-    if (typeof repo === 'string' && typeof n?.number === 'number')
-      keys.add(keyOf({ repository: repo, number: n.number }));
-    else partial = true;
+  let partial = hadErrors;
+  for (const field of ['matched', 'matchedAuthored']) {
+    const matched = obj(data[field]);
+    if (!matched) {
+      // Like the scope: without errors a missing search is malformed.
+      if (field === 'matched' || !hadErrors) return null;
+      partial = true;
+      continue;
+    }
+    const nodes = list(matched.nodes);
+    if (num(matched.issueCount) > nodes.length) partial = true;
+    for (const node of nodes) {
+      const n = obj(node);
+      const repo = obj(n?.repository)?.nameWithOwner;
+      if (typeof repo === 'string' && typeof n?.number === 'number')
+        keys.add(keyOf({ repository: repo, number: n.number }));
+      else partial = true;
+    }
   }
   return { keys, partial };
 }
@@ -422,20 +517,24 @@ function parseMatch(data: unknown, hadErrors: boolean): MatchSnap | null {
  * one request. A response with errors but data is usable but partial: it is
  * flagged and never cached, so the next load re-reads it. Scope and match
  * completeness are independent: a partial match never taints the scope.
+ * `refresh` skips the cache (a full page load revalidates, so a PR opened or
+ * closed moments ago shows up) and stores the fresh read.
  */
-async function loadInbox(token: string, q: string): Promise<Loaded> {
+async function loadInbox(
+  token: string,
+  q: string,
+  refresh: boolean,
+): Promise<Loaded> {
   const hashed = await tokenHash(token);
-  const cachedScope = cacheGetScope(hashed);
+  const cachedScope = refresh ? undefined : cacheGetScope(hashed);
 
   if (cachedScope) {
     if (!q) return { ok: true, snapshot: compose(cachedScope, null) };
     const hit = cacheGetMatch(hashed, q, cachedScope);
     if (hit) return { ok: true, snapshot: compose(cachedScope, hit) };
-    const res = await githubGraphQL(token, MATCH_QUERY, {
-      match: `${SCOPE} ${q}`,
-    });
+    const res = await githubGraphQL(token, MATCH_QUERY, matchVariables(q));
     if (!res.ok) return res;
-    const match = parseMatch(res.data.matched, res.errors.length > 0);
+    const match = parseMatch(res.data, res.errors.length > 0);
     if (!match) return { ok: false, result: failure(502) };
     if (res.errors.length === 0) cacheSetMatch(hashed, q, cachedScope, match);
     return { ok: true, snapshot: compose(cachedScope, match) };
@@ -452,7 +551,7 @@ async function loadInbox(token: string, q: string): Promise<Loaded> {
   }
   let match: MatchSnap | null = null;
   if (q) {
-    match = parseMatch(res.data.matched, hadErrors);
+    match = parseMatch(res.data, hadErrors);
     if (!match) return { ok: false, result: failure(502) };
   }
   if (!hadErrors) {
@@ -469,7 +568,11 @@ const failure = (status: number): FetchResult => ({
   headers: new Headers(),
 });
 
+const isReview = (it: InboxItem) => it.sources.includes('review_requested');
+
+/** Review requests in their order, then the caller's own PRs. */
 const compareItems = (a: InboxItem, b: InboxItem) => {
+  if (isReview(a) !== isReview(b)) return isReview(a) ? -1 : 1;
   if (a.requested_at !== b.requested_at) {
     if (a.requested_at === null) return 1;
     if (b.requested_at === null) return -1;
@@ -547,7 +650,12 @@ export const inboxRoutes = new Hono().get('/inbox', async (c) => {
     );
   }
 
-  const loaded = await loadInbox(token, q);
+  const refreshParam = c.req.query('refresh');
+  if (refreshParam !== undefined && refreshParam !== '1') {
+    return c.json({ error: 'Invalid refresh; use 1' }, 400);
+  }
+
+  const loaded = await loadInbox(token, q, refreshParam === '1');
   if (!loaded.ok) {
     // A search GitHub rejects or a missing resource is our upstream's fault.
     if (loaded.result.status === 404 || loaded.result.status === 422)
@@ -560,11 +668,15 @@ export const inboxRoutes = new Hono().get('/inbox', async (c) => {
   all.sort(compareItems);
 
   const counts = {
-    pending: all.length,
+    total: all.length,
+    pending: 0,
+    authored: 0,
     status: { open: 0, changes_requested: 0, approved: 0 },
   };
   const repoCounts = new Map<string, InboxRepository>();
   for (const it of all) {
+    if (isReview(it)) counts.pending++;
+    if (it.sources.includes('authored')) counts.authored++;
     for (const s of it.statuses) counts.status[s]++;
     const k = it.repository.toLowerCase();
     const r = repoCounts.get(k);

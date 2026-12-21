@@ -55,7 +55,12 @@ console.log(
       issueCount: scope.issueCount ?? null,
       threadsFetched: threads.reduce((a, b) => a + b, 0),
       maxThreadsOnAPR: max(threads),
+      authored: list(obj(data.authored).nodes).length,
+      authoredIssueCount: obj(data.authored).issueCount ?? null,
       matched: data.matched ? list(obj(data.matched).nodes).length : null,
+      matchedAuthored: data.matchedAuthored
+        ? list(obj(data.matchedAuthored).nodes).length
+        : null,
       rateLimit: data.rateLimit ?? null,
     },
     null,

@@ -14,11 +14,17 @@ export type InboxRowProps = {
   import { MessageCircleIcon } from 'lucide-svelte';
   import Badge from '#components/badge/badge.svelte';
   import DiffStats from '#components/diffStats/diffStats.svelte';
-  import { prHref, relativeTime, STATUS_LABELS } from '#lib/inbox.ts';
+  import {
+    isAuthoredOnly,
+    prHref,
+    relativeTime,
+    STATUS_LABELS,
+  } from '#lib/inbox.ts';
 
   let { item, showRepository = true, now = Date.now() }: InboxRowProps = $props();
 
   const age = $derived(relativeTime(item.requested_at, now));
+  const own = $derived(isAuthoredOnly(item));
   const variants = { open: 'default', approved: 'success', changes_requested: 'error' } as const;
 </script>
 
@@ -48,6 +54,8 @@ export type InboxRowProps = {
   <span class="age">
     {#if age}
       <time datetime={item.requested_at}>{age}</time>
+    {:else if own}
+      <span class="own">Your PR</span>
     {:else}
       Requested time unknown
     {/if}

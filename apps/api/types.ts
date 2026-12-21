@@ -623,6 +623,12 @@ export type InboxStatus = 'open' | 'changes_requested' | 'approved';
 
 export type InboxGroupBy = 'none' | 'repository';
 
+/**
+ * Why a PR is in the inbox: review is requested of the caller, and/or the
+ * caller wrote it (LYT-109: the caller's own open PRs).
+ */
+export type InboxSource = 'review_requested' | 'authored';
+
 export interface InboxItem {
   /** `owner/name`, as GitHub spells it. */
   repository: string;
@@ -636,13 +642,18 @@ export interface InboxItem {
   comments: number;
   additions: number;
   deletions: number;
-  /** Latest time review was requested from the caller; null when unknown. */
+  /**
+   * Latest time review was requested from the caller; null when unknown, and
+   * always null for the caller's own PRs that nobody asked them to review.
+   */
   requested_at: string | null;
+  /** Never empty; `review_requested` first when both hold. */
+  sources: InboxSource[];
 }
 
 export interface InboxRepository {
   name: string;
-  /** PRs awaiting the caller's review in this repository. */
+  /** Inbox PRs in this repository (review requests and the caller's own). */
   count: number;
 }
 
@@ -652,8 +663,12 @@ export interface InboxGroup {
 }
 
 export interface InboxCounts {
+  /** Every PR in the inbox: review requests plus the caller's own open PRs. */
+  total: number;
   /** "N reviews pending": every PR awaiting the caller's review. */
   pending: number;
+  /** The caller's own open PRs (some may also be review requests). */
+  authored: number;
   /** PRs holding each status (they overlap, so they can sum past `pending`). */
   status: Record<InboxStatus, number>;
 }
@@ -677,16 +692,18 @@ interface InboxResponseBase {
   pagination: InboxPagination;
   /**
    * False when the inbox is known to be partial: more than the API reads
-   * (100 PRs), GitHub flagged the search incomplete, or a PR couldn't be read.
+   * (100 review requests, 50 of the caller's own PRs), GitHub flagged the
+   * search incomplete, or a PR couldn't be read.
    * Counts then cover what was read.
    */
   complete: boolean;
 }
 
 /**
- * Items are ordered by `requested_at` (newest first, unknown last), then
- * repository (case-insensitive), then PR number (descending). Pages are cut
- * from that order before grouping.
+ * Review requests come first, ordered by `requested_at` (newest first, unknown
+ * last), then repository (case-insensitive), then PR number (descending); the
+ * caller's own PRs that aren't review requests follow, by repository then
+ * number. Pages are cut from that order before grouping.
  */
 export interface InboxFlatResponse extends InboxResponseBase {
   group_by: 'none';

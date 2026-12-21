@@ -19,7 +19,12 @@ async function apiMessage(res: Response): Promise<string | null> {
   return typeof body?.error === 'string' ? body.error : null;
 }
 
-export const load: PageServerLoad = async ({ url, cookies, fetch }) => {
+export const load: PageServerLoad = async ({
+  url,
+  cookies,
+  fetch,
+  isDataRequest,
+}) => {
   // Before anything else: a signed-out visit never reaches the API.
   const token = requireToken(cookies, url);
   const query = parseInboxQuery(url.searchParams);
@@ -32,7 +37,11 @@ export const load: PageServerLoad = async ({ url, cookies, fetch }) => {
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/inbox?${inboxApiParams(query)}`, {
+    // A full page load (opening the inbox, reloading it, Retry) re-reads
+    // GitHub, so a PR opened or closed moments ago shows up. In-app navigation
+    // (filters, search, pages) may use the API's short cache.
+    const params = inboxApiParams(query, { refresh: !isDataRequest });
+    res = await fetch(`${API_URL}/inbox?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
   } catch {
