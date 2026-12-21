@@ -33,6 +33,14 @@ body {
     var(--color-orange-800),
     var(--color-orange-800)
   );
+  /* Inset surface for review threads, e.g. comments and the comment composer. */
+  --color-inset-token: light-dark(var(--color-slate-50), var(--color-zinc-950));
+  --color-on-inset-token: light-dark(
+    var(--color-slate-900),
+    var(--color-slate-300)
+  );
+  /* Light keeps a transparent border so both themes share geometry. */
+  --color-inset-border-token: light-dark(transparent, var(--color-zinc-800));
 }
 
 @layer base {
