@@ -45,7 +45,7 @@ export type CommentProps = {
   <div class="content">
     <header class="meta">
       <span class="author">{author}</span>
-      <time class="timestamp" datetime={datetime}>{timestamp}</time>
+      <time class="timestamp" datetime={datetime} title={timestamp}>{timestamp}</time>
     </header>
     <div class="body">
       {#if children}{@render children()}{:else}{body}{/if}
@@ -97,6 +97,7 @@ export type CommentProps = {
   }
 
   .author {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     color: light-dark(#0f172a, #c9d1d9);
@@ -104,8 +105,12 @@ export type CommentProps = {
     font-weight: 600;
   }
 
+  /* The author gives way first; a long localized time truncates at half the row. */
   .timestamp {
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: light-dark(#94a3b8, #8b949e);
     font-size: 12px;
     font-weight: 400;

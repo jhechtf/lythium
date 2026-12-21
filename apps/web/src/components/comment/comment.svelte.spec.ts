@@ -170,6 +170,32 @@ describe('Comment', () => {
     );
   });
 
+  it('truncates a long timestamp instead of overflowing the card', async () => {
+    const longTime =
+      'Sunday, December 20, 2026 at 3:52:47 PM Pacific Standard Time';
+    const { root } = await renderIn(
+      'light',
+      { author: 'Marcus Lee', timestamp: longTime, body: 'Hi' },
+      320,
+    );
+    const { author, timestamp } = parts(root);
+    const r = root.getBoundingClientRect();
+    const t = timestamp.getBoundingClientRect();
+    expect(r.width).toBe(320);
+    expect(t.right).toBeLessThanOrEqual(r.right - 17);
+    expect(getComputedStyle(timestamp).textOverflow).toBe('ellipsis');
+    expect(timestamp.scrollWidth).toBeGreaterThan(timestamp.clientWidth);
+    expect(timestamp.title).toBe(longTime);
+    expect(timestamp.textContent).toBe(longTime);
+    // Capped at half the header, so the author keeps the other half.
+    const meta = (
+      root.querySelector('.meta') as HTMLElement
+    ).getBoundingClientRect();
+    expect(t.width).toBeLessThanOrEqual(meta.width / 2 + 0.5);
+    expect(author.textContent).toBe('Marcus Lee');
+    expect(author.scrollWidth).toBe(author.clientWidth);
+  });
+
   it('merges a custom class', async () => {
     const { root } = await renderIn('light', { ...sample, class: 'custom' });
     expect(root).toHaveClass('comment');
