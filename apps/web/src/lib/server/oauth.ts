@@ -20,7 +20,7 @@ export function createState(): string {
  * Anything else (absolute URLs, `//host`, `/\host`, control chars) becomes `/`.
  */
 export function safeRedirectPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith('/')) return '/';
+  if (!value?.startsWith('/')) return '/';
   if (value.startsWith('//') || value.startsWith('/\\')) return '/';
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control chars is the point
   if (/[\u0000-\u001f\u007f\\]/.test(value)) return '/';
