@@ -4,7 +4,7 @@ Staging runs the web app, the API and the GitHub App webhook service on Cloudfla
 
 | Worker | Reachable |
 | --- | --- |
-| `lythium-web-staging` | `workers.dev` URL, behind the Cloudflare Access application "Lythium staging (web)" |
+| `lythium-web-staging` | `staging.lythium.tools` and its `workers.dev` URL, behind the Cloudflare Access application "Lythium staging (web)" |
 | `lythium-api-staging` | Only from the web Worker, through a service binding |
 | `lythium-github-app-staging` | `workers.dev` URL, public so GitHub can deliver webhooks |
 
@@ -33,6 +33,17 @@ The `staging` environment in the repository settings needs:
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare account ID |
 
 `Editor` replaces the legacy "Workers Scripts › Edit" permission. It can deploy existing Workers but not create them, so if a staging Worker is ever recreated, give the token product-level `Admin` for that first deploy. Bindings such as Hyperdrive need no extra permission.
+
+## Sign-in callback URLs
+
+The web Worker serves two origins: `https://staging.lythium.tools` and `https://lythium-web-staging.jhechtf.workers.dev`. `GITHUB_OAUTH_CALLBACK_URLS` in `apps/web/wrangler.jsonc` lists one fixed callback URL for each. Sign-in sends the URL for the origin the request arrived on as `redirect_uri`, both when redirecting to GitHub and when exchanging the code, so GitHub returns the user to the origin that holds the sign-in cookies. Sign-in on any other origin is refused before any cookie is set.
+
+The staging GitHub App must list both URLs under Callback URLs, or GitHub rejects the authorize request with a `redirect_uri` mismatch:
+
+- `https://staging.lythium.tools/auth/github/callback`
+- `https://lythium-web-staging.jhechtf.workers.dev/auth/github/callback`
+
+To add or remove an origin, change the Callback URLs on the App and `GITHUB_OAUTH_CALLBACK_URLS` together, and cover the origin in the Cloudflare Access application. Leave the variable unset in other environments to keep GitHub's default callback URL.
 
 ## Worker secrets
 

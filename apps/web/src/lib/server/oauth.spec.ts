@@ -3,6 +3,8 @@ import {
   buildAuthorizeUrl,
   completeLogin,
   createState,
+  parseCallbackUrls,
+  resolveRedirectUri,
   safeRedirectPath,
   statesMatch,
 } from './oauth';
@@ -62,6 +64,83 @@ describe('state', () => {
     expect(url.searchParams.get('client_id')).toBe('cid');
     expect(url.searchParams.get('state')).toBe('s1');
     expect(url.searchParams.has('client_secret')).toBe(false);
+    expect(url.searchParams.has('redirect_uri')).toBe(false);
+  });
+
+  it('adds redirect_uri only when given', () => {
+    const url = new URL(
+      buildAuthorizeUrl(
+        'cid',
+        's1',
+        'https://staging.lythium.tools/auth/github/callback',
+      ),
+    );
+    expect(url.searchParams.get('redirect_uri')).toBe(
+      'https://staging.lythium.tools/auth/github/callback',
+    );
+  });
+});
+
+describe('resolveRedirectUri', () => {
+  const STAGING = 'https://staging.lythium.tools/auth/github/callback';
+  const WORKERS_DEV =
+    'https://lythium-web-staging.jhechtf.workers.dev/auth/github/callback';
+  const both = `${STAGING}, ${WORKERS_DEV}`;
+
+  it.each([undefined, '', '  '])('is a no-op when unconfigured (%j)', (v) => {
+    expect(resolveRedirectUri(v, 'https://anything.test')).toEqual({
+      ok: true,
+    });
+  });
+
+  it('returns the configured URL for each exact origin', () => {
+    expect(resolveRedirectUri(both, 'https://staging.lythium.tools')).toEqual({
+      ok: true,
+      redirectUri: STAGING,
+    });
+    expect(
+      resolveRedirectUri(
+        both,
+        'https://lythium-web-staging.jhechtf.workers.dev',
+      ),
+    ).toEqual({ ok: true, redirectUri: WORKERS_DEV });
+  });
+
+  it.each([
+    'https://evil.example',
+    'http://staging.lythium.tools',
+    'https://staging.lythium.tools:444',
+    'https://sub.staging.lythium.tools',
+    'null',
+  ])('fails closed for unknown origin %s', (origin) => {
+    expect(resolveRedirectUri(both, origin)).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+  });
+
+  it.each([
+    'not a url',
+    'http://staging.lythium.tools/auth/github/callback',
+    'https://staging.lythium.tools/other',
+    'https://staging.lythium.tools/auth/github/callback?x=1',
+    'https://staging.lythium.tools/auth/github/callback#x',
+    'https://u:p@staging.lythium.tools/auth/github/callback',
+    `${STAGING},${STAGING}`,
+  ])('fails closed for invalid configuration %s', (config) => {
+    expect(
+      resolveRedirectUri(config, 'https://staging.lythium.tools'),
+    ).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it('allows http only on loopback', () => {
+    expect(
+      parseCallbackUrls('http://localhost:5173/auth/github/callback'),
+    ).toEqual(
+      new Map([
+        ['http://localhost:5173', 'http://localhost:5173/auth/github/callback'],
+      ]),
+    );
   });
 });
 
@@ -105,6 +184,24 @@ describe('completeLogin', () => {
     expect(userUrl).toBe('https://api.github.com/user');
     expect(userInit.headers.Authorization).toBe('Bearer gho_tok');
     expect(userInit.headers['User-Agent']).toBe('lythium-web');
+  });
+
+  it('repeats the redirect_uri in the code exchange', async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(json({ access_token: 'gho_tok' }))
+      .mockResolvedValueOnce(json({ login: 'jim' }));
+    const redirectUri = 'https://staging.lythium.tools/auth/github/callback';
+    const r = await completeLogin({
+      params: new URLSearchParams('code=c&state=abc'),
+      stateCookie: 'abc',
+      clientId: 'cid',
+      clientSecret: 'super-secret',
+      redirectUri,
+      fetch: f as never,
+    });
+    expect(r).toMatchObject({ ok: true });
+    expect(JSON.parse(f.mock.calls[0][1].body).redirect_uri).toBe(redirectUri);
   });
 
   it('treats an invalid or expired code (HTTP 200 + error) as a 400', async () => {

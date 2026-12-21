@@ -20,6 +20,11 @@ export const variables = defineEnvVars({
     schema: required('GITHUB_APP_CLIENT_SECRET'),
     description: 'Client secret of the Lythium GitHub App.',
   },
+  GITHUB_OAUTH_CALLBACK_URLS: {
+    schema: (value: string | undefined) => value ?? '',
+    description:
+      'Optional. Comma-separated GitHub callback URLs, one per origin this deployment serves (each `<origin>/auth/github/callback`, registered on the App). When set, sign-in sends the matching one as redirect_uri and refuses other origins; when empty, GitHub uses the App default.',
+  },
   API_URL: {
     schema: required('API_URL'),
     description: 'Base URL of the Lythium API (apps/api), no trailing slash.',

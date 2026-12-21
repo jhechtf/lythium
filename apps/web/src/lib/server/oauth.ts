@@ -27,9 +27,83 @@ export function safeRedirectPath(value: string | null | undefined): string {
   return value;
 }
 
-export function buildAuthorizeUrl(clientId: string, state: string): string {
+/** Where GitHub sends the user back after authorizing. */
+export const CALLBACK_PATH = '/auth/github/callback';
+
+export type RedirectUriResult =
+  | { ok: true; redirectUri?: string }
+  | { ok: false; status: number; message: string };
+
+const SIGN_IN_UNAVAILABLE: RedirectUriResult = {
+  ok: false,
+  status: 403,
+  message: 'Sign-in is not available on this address.',
+};
+
+const isLoopback = (hostname: string) =>
+  hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+
+/**
+ * Parses `GITHUB_OAUTH_CALLBACK_URLS`: comma-separated, fixed callback URLs,
+ * one per origin the deployment serves. Returns a map from each URL's origin to
+ * the URL exactly as configured, or `null` if any entry is invalid (not https
+ * outside loopback, not `CALLBACK_PATH`, has a query, fragment or credentials,
+ * or repeats an origin).
+ */
+export function parseCallbackUrls(value: string): Map<string, string> | null {
+  const byOrigin = new Map<string, string>();
+  for (const entry of value.split(',')) {
+    const callback = entry.trim();
+    if (!callback) continue;
+    let url: URL;
+    try {
+      url = new URL(callback);
+    } catch {
+      return null;
+    }
+    const secure =
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' && isLoopback(url.hostname));
+    if (
+      !secure ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== CALLBACK_PATH ||
+      url.href !== callback ||
+      byOrigin.has(url.origin)
+    ) {
+      return null;
+    }
+    byOrigin.set(url.origin, callback);
+  }
+  return byOrigin.size > 0 ? byOrigin : null;
+}
+
+/**
+ * Picks the `redirect_uri` for a request. Unconfigured (empty), there is none
+ * and GitHub uses the App's default callback URL. Configured, the request's
+ * origin is only a lookup key: the result is always one of the configured URLs,
+ * and an unknown origin or invalid configuration fails closed.
+ */
+export function resolveRedirectUri(
+  callbackUrls: string | undefined,
+  requestOrigin: string,
+): RedirectUriResult {
+  if (!callbackUrls?.trim()) return { ok: true };
+  const redirectUri = parseCallbackUrls(callbackUrls)?.get(requestOrigin);
+  return redirectUri ? { ok: true, redirectUri } : SIGN_IN_UNAVAILABLE;
+}
+
+export function buildAuthorizeUrl(
+  clientId: string,
+  state: string,
+  redirectUri?: string,
+): string {
   const url = new URL(AUTHORIZE_URL);
   url.searchParams.set('client_id', clientId);
+  if (redirectUri) url.searchParams.set('redirect_uri', redirectUri);
   url.searchParams.set('state', state);
   return url.toString();
 }
@@ -62,6 +136,8 @@ interface CompleteLoginInput {
   stateCookie: string | undefined;
   clientId: string;
   clientSecret: string;
+  /** Must be the `redirect_uri` sent to the authorize URL, if one was. */
+  redirectUri?: string;
   fetch: typeof fetch;
 }
 
@@ -78,7 +154,7 @@ const GITHUB_UNAVAILABLE: LoginResult = {
 export async function completeLogin(
   input: CompleteLoginInput,
 ): Promise<LoginResult> {
-  const { params, stateCookie, clientId, clientSecret } = input;
+  const { params, stateCookie, clientId, clientSecret, redirectUri } = input;
 
   if (!statesMatch(stateCookie, params.get('state'))) {
     return {
@@ -120,6 +196,7 @@ export async function completeLogin(
         client_id: clientId,
         client_secret: clientSecret,
         code,
+        ...(redirectUri ? { redirect_uri: redirectUri } : {}),
       }),
     });
     if (!res.ok) return GITHUB_UNAVAILABLE;
