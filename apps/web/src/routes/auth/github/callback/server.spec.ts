@@ -2,13 +2,13 @@ import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './+server';
 
-const env = vi.hoisted(() => ({ callbackUrls: '' }));
+const env = vi.hoisted(() => ({ origins: '' }));
 
 vi.mock('$app/env/private', () => ({
   GITHUB_APP_CLIENT_ID: 'cid',
   GITHUB_APP_CLIENT_SECRET: 'super-secret',
-  get GITHUB_OAUTH_CALLBACK_URLS() {
-    return env.callbackUrls;
+  get GITHUB_OAUTH_ORIGINS() {
+    return env.origins;
   },
 }));
 
@@ -51,7 +51,7 @@ const exchangeBody = (fetch: ReturnType<typeof vi.fn>) =>
   JSON.parse(fetch.mock.calls[0][1].body);
 
 beforeEach(() => {
-  env.callbackUrls = '';
+  env.origins = '';
 });
 
 it('exchanges without redirect_uri when callback URLs are not configured', async () => {
@@ -76,7 +76,8 @@ it('exchanges without redirect_uri when callback URLs are not configured', async
 
 describe('with staging callback URLs', () => {
   beforeEach(() => {
-    env.callbackUrls = `${STAGING},${WORKERS_DEV}`;
+    env.origins =
+      'https://staging.lythium.tools,https://lythium-web-staging.jhechtf.workers.dev';
   });
 
   it.each([

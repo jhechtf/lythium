@@ -3,7 +3,6 @@ import {
   buildAuthorizeUrl,
   completeLogin,
   createState,
-  parseCallbackUrls,
   resolveRedirectUri,
   safeRedirectPath,
   statesMatch,
@@ -82,28 +81,23 @@ describe('state', () => {
 });
 
 describe('resolveRedirectUri', () => {
-  const STAGING = 'https://staging.lythium.tools/auth/github/callback';
-  const WORKERS_DEV =
-    'https://lythium-web-staging.jhechtf.workers.dev/auth/github/callback';
-  const both = `${STAGING}, ${WORKERS_DEV}`;
+  const ORIGINS =
+    'https://staging.lythium.tools, https://lythium-web-staging.jhechtf.workers.dev';
 
-  it.each([undefined, '', '  '])('is a no-op when unconfigured (%j)', (v) => {
-    expect(resolveRedirectUri(v, 'https://anything.test')).toEqual({
+  it.each([undefined, '', ' '])('is a no-op when unconfigured (%j)', (v) => {
+    expect(resolveRedirectUri(v, 'http://localhost:5173')).toEqual({
       ok: true,
     });
   });
 
-  it('returns the configured URL for each exact origin', () => {
-    expect(resolveRedirectUri(both, 'https://staging.lythium.tools')).toEqual({
+  it.each([
+    'https://staging.lythium.tools',
+    'https://lythium-web-staging.jhechtf.workers.dev',
+  ])('appends the callback path to trusted origin %s', (origin) => {
+    expect(resolveRedirectUri(ORIGINS, origin)).toEqual({
       ok: true,
-      redirectUri: STAGING,
+      redirectUri: `${origin}/auth/github/callback`,
     });
-    expect(
-      resolveRedirectUri(
-        both,
-        'https://lythium-web-staging.jhechtf.workers.dev',
-      ),
-    ).toEqual({ ok: true, redirectUri: WORKERS_DEV });
   });
 
   it.each([
@@ -112,35 +106,11 @@ describe('resolveRedirectUri', () => {
     'https://staging.lythium.tools:444',
     'https://sub.staging.lythium.tools',
     'null',
-  ])('fails closed for unknown origin %s', (origin) => {
-    expect(resolveRedirectUri(both, origin)).toMatchObject({
+  ])('refuses untrusted origin %s', (origin) => {
+    expect(resolveRedirectUri(ORIGINS, origin)).toMatchObject({
       ok: false,
       status: 403,
     });
-  });
-
-  it.each([
-    'not a url',
-    'http://staging.lythium.tools/auth/github/callback',
-    'https://staging.lythium.tools/other',
-    'https://staging.lythium.tools/auth/github/callback?x=1',
-    'https://staging.lythium.tools/auth/github/callback#x',
-    'https://u:p@staging.lythium.tools/auth/github/callback',
-    `${STAGING},${STAGING}`,
-  ])('fails closed for invalid configuration %s', (config) => {
-    expect(
-      resolveRedirectUri(config, 'https://staging.lythium.tools'),
-    ).toMatchObject({ ok: false, status: 403 });
-  });
-
-  it('allows http only on loopback', () => {
-    expect(
-      parseCallbackUrls('http://localhost:5173/auth/github/callback'),
-    ).toEqual(
-      new Map([
-        ['http://localhost:5173', 'http://localhost:5173/auth/github/callback'],
-      ]),
-    );
   });
 });
 

@@ -24,10 +24,10 @@
       "vars": {
         // Never resolved: requests to this origin go through the API binding.
         "API_URL": "https://api.internal",
-        // Each origin staging serves returns to its own callback, and sign-in is
-        // refused on any other origin. Every URL must be registered on the
+        // Each origin returns to its own /auth/github/callback, and sign-in is
+        // refused on any other origin. Each callback must be registered on the
         // GitHub App (docs/staging.md).
-        "GITHUB_OAUTH_CALLBACK_URLS": "https://staging.lythium.tools/auth/github/callback,https://lythium-web-staging.jhechtf.workers.dev/auth/github/callback"
+        "GITHUB_OAUTH_ORIGINS": "https://staging.lythium.tools,https://lythium-web-staging.jhechtf.workers.dev"
       }
     }
   }

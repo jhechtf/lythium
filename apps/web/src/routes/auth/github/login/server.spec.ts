@@ -2,12 +2,12 @@ import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './+server';
 
-const env = vi.hoisted(() => ({ callbackUrls: '' }));
+const env = vi.hoisted(() => ({ origins: '' }));
 
 vi.mock('$app/env/private', () => ({
   GITHUB_APP_CLIENT_ID: 'client-id',
-  get GITHUB_OAUTH_CALLBACK_URLS() {
-    return env.callbackUrls;
+  get GITHUB_OAUTH_ORIGINS() {
+    return env.origins;
   },
 }));
 
@@ -27,7 +27,7 @@ function login(url: string) {
 }
 
 beforeEach(() => {
-  env.callbackUrls = '';
+  env.origins = '';
 });
 
 it('redirects to GitHub (SvelteKit blocks external redirects by default)', () => {
@@ -46,7 +46,8 @@ it('sends no redirect_uri when callback URLs are not configured', () => {
 
 describe('with staging callback URLs', () => {
   beforeEach(() => {
-    env.callbackUrls = `${STAGING},${WORKERS_DEV}`;
+    env.origins =
+      'https://staging.lythium.tools,https://lythium-web-staging.jhechtf.workers.dev';
   });
 
   it.each([

@@ -36,14 +36,14 @@ The `staging` environment in the repository settings needs:
 
 ## Sign-in callback URLs
 
-The web Worker serves two origins: `https://staging.lythium.tools` and `https://lythium-web-staging.jhechtf.workers.dev`. `GITHUB_OAUTH_CALLBACK_URLS` in `apps/web/wrangler.jsonc` lists one fixed callback URL for each. Sign-in sends the URL for the origin the request arrived on as `redirect_uri`, both when redirecting to GitHub and when exchanging the code, so GitHub returns the user to the origin that holds the sign-in cookies. Sign-in on any other origin is refused before any cookie is set.
+The web Worker serves `https://staging.lythium.tools` and `https://lythium-web-staging.jhechtf.workers.dev`. Both are listed in `GITHUB_OAUTH_ORIGINS` in `apps/web/wrangler.jsonc`. Sign-in sends `<origin>/auth/github/callback` for the origin the request arrived on as `redirect_uri`, both when redirecting to GitHub and when exchanging the code, so GitHub returns the user to the origin that holds the sign-in cookies. Sign-in on any other origin is refused.
 
-The staging GitHub App must list both URLs under Callback URLs, or GitHub rejects the authorize request with a `redirect_uri` mismatch:
+The staging GitHub App must list both callback URLs, or GitHub rejects the authorize request with a `redirect_uri` mismatch:
 
 - `https://staging.lythium.tools/auth/github/callback`
 - `https://lythium-web-staging.jhechtf.workers.dev/auth/github/callback`
 
-To add or remove an origin, change the Callback URLs on the App and `GITHUB_OAUTH_CALLBACK_URLS` together, and cover the origin in the Cloudflare Access application. Leave the variable unset in other environments to keep GitHub's default callback URL.
+To add or remove an origin, change the App's Callback URLs and `GITHUB_OAUTH_ORIGINS` together, and cover the origin in the Cloudflare Access application. Leave the variable unset in other environments to keep GitHub's default callback URL.
 
 ## Worker secrets
 

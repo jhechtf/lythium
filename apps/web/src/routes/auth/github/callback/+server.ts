@@ -13,7 +13,7 @@ import { dev } from '$app/env';
 import {
   GITHUB_APP_CLIENT_ID,
   GITHUB_APP_CLIENT_SECRET,
-  GITHUB_OAUTH_CALLBACK_URLS,
+  GITHUB_OAUTH_ORIGINS,
 } from '$app/env/private';
 
 export const GET = async ({ url, cookies, fetch }) => {
@@ -25,7 +25,7 @@ export const GET = async ({ url, cookies, fetch }) => {
   cookies.delete(RETURN_COOKIE, { path: COOKIE_PATH });
 
   // The exchange must repeat the authorize request's redirect_uri.
-  const callback = resolveRedirectUri(GITHUB_OAUTH_CALLBACK_URLS, url.origin);
+  const callback = resolveRedirectUri(GITHUB_OAUTH_ORIGINS, url.origin);
   if (!callback.ok) error(callback.status, callback.message);
 
   const result = await completeLogin({

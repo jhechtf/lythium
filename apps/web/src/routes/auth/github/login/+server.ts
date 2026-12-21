@@ -10,14 +10,11 @@ import {
   safeRedirectPath,
 } from '#lib/server/oauth.ts';
 import { dev } from '$app/env';
-import {
-  GITHUB_APP_CLIENT_ID,
-  GITHUB_OAUTH_CALLBACK_URLS,
-} from '$app/env/private';
+import { GITHUB_APP_CLIENT_ID, GITHUB_OAUTH_ORIGINS } from '$app/env/private';
 
 export const GET = ({ url, cookies }) => {
   // Before any cookie is set: an unknown origin gets nothing to carry over.
-  const callback = resolveRedirectUri(GITHUB_OAUTH_CALLBACK_URLS, url.origin);
+  const callback = resolveRedirectUri(GITHUB_OAUTH_ORIGINS, url.origin);
   if (!callback.ok) error(callback.status, callback.message);
 
   const state = createState();

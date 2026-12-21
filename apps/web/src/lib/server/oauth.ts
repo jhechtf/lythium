@@ -34,66 +34,31 @@ export type RedirectUriResult =
   | { ok: true; redirectUri?: string }
   | { ok: false; status: number; message: string };
 
-const SIGN_IN_UNAVAILABLE: RedirectUriResult = {
-  ok: false,
-  status: 403,
-  message: 'Sign-in is not available on this address.',
-};
-
-const isLoopback = (hostname: string) =>
-  hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
-
 /**
- * Parses `GITHUB_OAUTH_CALLBACK_URLS`: comma-separated, fixed callback URLs,
- * one per origin the deployment serves. Returns a map from each URL's origin to
- * the URL exactly as configured, or `null` if any entry is invalid (not https
- * outside loopback, not `CALLBACK_PATH`, has a query, fragment or credentials,
- * or repeats an origin).
- */
-export function parseCallbackUrls(value: string): Map<string, string> | null {
-  const byOrigin = new Map<string, string>();
-  for (const entry of value.split(',')) {
-    const callback = entry.trim();
-    if (!callback) continue;
-    let url: URL;
-    try {
-      url = new URL(callback);
-    } catch {
-      return null;
-    }
-    const secure =
-      url.protocol === 'https:' ||
-      (url.protocol === 'http:' && isLoopback(url.hostname));
-    if (
-      !secure ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      url.pathname !== CALLBACK_PATH ||
-      url.href !== callback ||
-      byOrigin.has(url.origin)
-    ) {
-      return null;
-    }
-    byOrigin.set(url.origin, callback);
-  }
-  return byOrigin.size > 0 ? byOrigin : null;
-}
-
-/**
- * Picks the `redirect_uri` for a request. Unconfigured (empty), there is none
- * and GitHub uses the App's default callback URL. Configured, the request's
- * origin is only a lookup key: the result is always one of the configured URLs,
- * and an unknown origin or invalid configuration fails closed.
+ * Picks the `redirect_uri` for a request from `GITHUB_OAUTH_ORIGINS`, a
+ * comma-separated list of exact origins. Unset, there is none and GitHub uses
+ * the App's default callback URL. Set, the request's origin must equal one of
+ * them, and the result is that origin plus `CALLBACK_PATH`; any other origin is
+ * refused.
  */
 export function resolveRedirectUri(
-  callbackUrls: string | undefined,
+  trustedOrigins: string | undefined,
   requestOrigin: string,
 ): RedirectUriResult {
-  if (!callbackUrls?.trim()) return { ok: true };
-  const redirectUri = parseCallbackUrls(callbackUrls)?.get(requestOrigin);
-  return redirectUri ? { ok: true, redirectUri } : SIGN_IN_UNAVAILABLE;
+  const origins = (trustedOrigins ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (origins.length === 0) return { ok: true };
+  const origin = origins.find((o) => o === requestOrigin);
+  if (!origin) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Sign-in is not available on this address.',
+    };
+  }
+  return { ok: true, redirectUri: `${origin}${CALLBACK_PATH}` };
 }
 
 export function buildAuthorizeUrl(
