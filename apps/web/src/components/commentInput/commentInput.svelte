@@ -90,11 +90,10 @@ export type CommentInputProps = {
 
 <style>
   .comment-input {
-    /* Figma colors mapped onto the shared Tailwind palette tokens. */
-    --ci-bg: light-dark(var(--color-slate-50), var(--color-zinc-950));
-    /* Dark has a 1px border; Light keeps a transparent one so both themes share geometry. */
-    --ci-border: light-dark(transparent, var(--color-zinc-800));
-    --ci-text: light-dark(var(--color-slate-900), var(--color-slate-300));
+    /* Shared inset theme tokens from app.css. */
+    --ci-bg: var(--color-inset-token);
+    --ci-border: var(--color-inset-border-token);
+    --ci-text: var(--color-on-inset-token);
     /* Placeholder and hint: muted, but at least 4.5:1 on the composer background. */
     --ci-muted: light-dark(var(--color-slate-500), var(--color-zinc-400));
     --ci-focus: var(--ci-text);

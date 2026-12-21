@@ -186,6 +186,13 @@ describe('CommentInput', () => {
   ] as const)(
     'applies the %s color tokens',
     async (scheme, bg, border, text, muted, buttonBg, buttonFg) => {
+      // The shared theme tokens keep the palette values the composer used before.
+      expect(token(scheme, '--color-inset-token')).toBe(token(scheme, bg));
+      expect(token(scheme, '--color-inset-border-token')).toBe(
+        border ? token(scheme, border) : 'rgba(0, 0, 0, 0)',
+      );
+      expect(token(scheme, '--color-on-inset-token')).toBe(token(scheme, text));
+
       const { root } = await renderIn(scheme);
       const { field, hint, button } = parts(root);
       const cs = getComputedStyle(root);
