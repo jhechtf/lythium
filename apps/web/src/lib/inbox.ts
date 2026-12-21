@@ -1,4 +1,8 @@
-import type { InboxGroupBy, InboxStatus } from '@lythium/api/types';
+import type {
+  InboxCounts,
+  InboxGroupBy,
+  InboxStatus,
+} from '@lythium/api/types';
 
 export const INBOX_STATUSES: readonly InboxStatus[] = [
   'open',
@@ -60,8 +64,14 @@ export function inboxHref(
   return qs ? `/?${qs}` : '/';
 }
 
-/** The API request for a query. Only allowlisted values are forwarded. */
-export function inboxApiParams(query: InboxQuery): URLSearchParams {
+/**
+ * The API request for a query. Only allowlisted values are forwarded.
+ * `refresh` asks the API to re-read GitHub instead of its short cache.
+ */
+export function inboxApiParams(
+  query: InboxQuery,
+  { refresh = false }: { refresh?: boolean } = {},
+): URLSearchParams {
   const params = new URLSearchParams({
     group_by: query.group,
     page: String(query.page),
@@ -69,7 +79,25 @@ export function inboxApiParams(query: InboxQuery): URLSearchParams {
   if (query.status) params.set('status', query.status);
   if (query.repo) params.set('repo', query.repo);
   if (query.q) params.set('q', query.q);
+  if (refresh) params.set('refresh', '1');
   return params;
+}
+
+/** Everything in the inbox; `pending` from an API without `total`. */
+export const inboxTotal = (counts: InboxCounts): number =>
+  counts.total ?? counts.pending;
+
+/** Whether the inbox holds PRs besides review requests (the caller's own). */
+export const hasOwnPRs = (counts: InboxCounts): boolean =>
+  inboxTotal(counts) > counts.pending;
+
+/**
+ * "review"/"reviews" for an inbox of review requests only, as before; once the
+ * caller's own PRs are in it, "pull request(s)", since those aren't reviews.
+ */
+export function inboxNoun(n: number, counts: InboxCounts): string {
+  if (hasOwnPRs(counts)) return n === 1 ? 'pull request' : 'pull requests';
+  return n === 1 ? 'review' : 'reviews';
 }
 
 export function prHref(repository: string, number: number): string {

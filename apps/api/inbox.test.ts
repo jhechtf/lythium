@@ -30,6 +30,8 @@ interface FakePR {
   reviews?: string[];
   /** [reviewer login or null (team), createdAt] review_requested events. */
   requests?: [string | null, string][];
+  /** GraphQL `state` on authored nodes; OPEN by default. */
+  state?: 'OPEN' | 'CLOSED' | 'MERGED';
 }
 
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
@@ -39,7 +41,13 @@ interface Call {
   url: string;
   auth: string | null;
   query: string;
-  variables?: { scope?: string; match: string; hasMatch?: boolean };
+  variables?: {
+    scope?: string;
+    authored?: string;
+    match: string;
+    authoredMatch?: string;
+    hasMatch?: boolean;
+  };
   /** Warm `q` misses send only the hit search: no viewer or PR metadata. */
   matchOnly: boolean;
 }
@@ -72,13 +80,27 @@ const prNode = (p: FakePR) => ({
   },
 });
 
+/** An authored-search node: the scope fields plus `state`, no request events. */
+const authoredNode = (p: FakePR) => {
+  const { timelineItems: _, ...rest } = prNode({ author: 'me', ...p });
+  return { ...rest, state: p.state ?? 'OPEN' };
+};
+
 /**
- * Stub GitHub's GraphQL endpoint: `scope` PRs are the inbox, `matches` are the
- * hits for the `q` search (any request with `hasMatch`).
+ * Stub GitHub's GraphQL endpoint: `scope` PRs are the review requests,
+ * `authored` the `author:@me` search, `matches` / `authoredMatches` the hits
+ * for each `q` search (any request with `hasMatch`).
  */
 function stubGithub(opts: {
   scope: FakePR[];
+  /** Hits of the caller's own open PR search (author defaults to the viewer). */
+  authored?: FakePR[];
+  authoredCount?: number;
+  /** Drop the authored search from the response. */
+  noAuthored?: boolean;
   matches?: FakePR[];
+  authoredMatches?: FakePR[];
+  authoredMatchCount?: number;
   /** Hits per search string (`scope + q`); overrides `matches`. */
   matchFn?: (match: string) => FakePR[];
   viewer?: string;
@@ -112,13 +134,21 @@ function stubGithub(opts: {
       const hits = opts.matchFn
         ? opts.matchFn(v?.match ?? '')
         : (opts.matches ?? []);
+      const authoredHits = opts.matchFn
+        ? opts.matchFn(v?.authoredMatch ?? '')
+        : (opts.authoredMatches ?? []);
+      const keyNode = (m: FakePR) => ({
+        number: m.number,
+        repository: { nameWithOwner: m.repo },
+      });
       const matchedData = {
         matched: {
           issueCount: opts.matchCount ?? hits.length,
-          nodes: hits.map((m) => ({
-            number: m.number,
-            repository: { nameWithOwner: m.repo },
-          })),
+          nodes: hits.map(keyNode),
+        },
+        matchedAuthored: {
+          issueCount: opts.authoredMatchCount ?? authoredHits.length,
+          nodes: authoredHits.map(keyNode),
         },
       };
       if (matchOnly)
@@ -140,6 +170,15 @@ function stubGithub(opts: {
             issueCount: opts.scopeCount ?? opts.scope.length,
             nodes: scopeNodes,
           },
+          ...(opts.noAuthored
+            ? {}
+            : {
+                authored: {
+                  issueCount:
+                    opts.authoredCount ?? (opts.authored ?? []).length,
+                  nodes: (opts.authored ?? []).map(authoredNode),
+                },
+              }),
           ...(v?.hasMatch ? matchedData : {}),
         },
         ...(opts.errors ? { errors: opts.errors } : {}),
@@ -248,6 +287,7 @@ describe('GET /inbox', () => {
     });
     expect(body.items[3].requested_at).toBeNull();
     expect(body.counts).toEqual({
+      total: 4,
       pending: 4,
       status: { open: 2, changes_requested: 1, approved: 2 },
     });
@@ -706,7 +746,10 @@ describe('GET /inbox', () => {
         expect(c.matchOnly).toBe(true);
         expect(c.query).not.toMatch(heavy);
         expect(c.query).toMatch(/search\(/);
-        expect(c.variables).toEqual({ match: expect.stringMatching(/ [ab]$/) });
+        expect(c.variables).toEqual({
+          match: expect.stringMatching(/review-requested:@me .* [ab]$/),
+          authoredMatch: expect.stringMatching(/author:@me .* [ab]$/),
+        });
       }
     });
 
@@ -1041,5 +1084,451 @@ describe('GET /inbox', () => {
     expect(body.counts.pending).toBe(0);
     expect(body.pagination.total_pages).toBe(0);
     expect(body.complete).toBe(true);
+  });
+});
+
+describe("GET /inbox: the caller's own open PRs (LYT-109)", () => {
+  const mine = (over: Partial<FakePR> & { number: number }): FakePR => ({
+    repo: 'me/solo',
+    author: 'me',
+    ...over,
+  });
+  const keys = (body: InboxFlatResponse) =>
+    body.items.map((i) => `${i.repository}#${i.number}`);
+  const flatBody = async (qs = '', token = 't') =>
+    (await (await get(qs, token)).json()) as InboxFlatResponse;
+  /** Rewrite the stubbed GraphQL response before the route sees it. */
+  const tamper = (fn: (data: Record<string, unknown>) => void) => {
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (u: string, i: RequestInit) => {
+      const b = await (await real(u, i)).json();
+      fn(b.data);
+      return json(b);
+    });
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('fills a solo inbox with no review requests, in the same one request', async () => {
+    stubGithub({
+      scope: [],
+      authored: [
+        mine({ number: 3, reviews: ['APPROVED'], comments: 1, threads: [2] }),
+        mine({ number: 9, repo: 'me/other' }),
+      ],
+    });
+    const body = await flatBody();
+    expect(keys(body)).toEqual(['me/other#9', 'me/solo#3']);
+    expect(body.items[1]).toEqual({
+      repository: 'me/solo',
+      number: 3,
+      title: 'PR 3',
+      html_url: 'https://github.com/me/solo/pull/3',
+      author: 'me',
+      statuses: ['approved'],
+      comments: 3,
+      additions: 1,
+      deletions: 2,
+      // nobody requested a review: no timestamp is made up
+      requested_at: null,
+    });
+    expect(body.counts).toEqual({
+      total: 2,
+      // the caller's own PRs aren't reviews anyone asked them for
+      pending: 0,
+      status: { open: 1, changes_requested: 0, approved: 1 },
+    });
+    expect(body.repositories).toEqual([
+      { name: 'me/other', count: 1 },
+      { name: 'me/solo', count: 1 },
+    ]);
+    expect(body.pagination.total).toBe(2);
+    expect(body.complete).toBe(true);
+    // one GraphQL call with the caller's token, both scopes bounded and open
+    expect(calls).toHaveLength(1);
+    expect(calls[0].auth).toBe('Bearer t');
+    const v = calls[0].variables;
+    expect(v?.scope).toContain('review-requested:@me');
+    expect(v?.scope).not.toContain('author:');
+    expect(v?.authored).toBe(
+      'is:pr is:open archived:false author:@me sort:updated-desc',
+    );
+    // drafts are not filtered out, as for review requests
+    expect(v?.authored).not.toMatch(/draft/);
+    expect(calls[0].query).toMatch(
+      new RegExp(
+        `authored: search\\(query: \\$authored, type: ISSUE, first: ${MAX_CANDIDATES}\\)`,
+      ),
+    );
+    // the authored search reads no request events
+    const authoredPart = calls[0].query.split('authored: search')[1] ?? '';
+    expect(authoredPart.split('matched:')[0]).not.toMatch(/timelineItems/);
+  });
+
+  it("gives the caller's own PRs the same statuses, comments and filters as review requests", async () => {
+    stubGithub({
+      scope: [],
+      authored: [
+        mine({ number: 1 }), // waiting on review
+        mine({ number: 2, reviews: ['CHANGES_REQUESTED'], threads: [3] }),
+        mine({ number: 3, reviews: ['APPROVED', 'CHANGES_REQUESTED'] }),
+        // only commented on: still open, with its comments counted
+        mine({ number: 4, comments: 2, threads: [1, 1] }),
+      ],
+    });
+    const body = await flatBody();
+    const byNum = Object.fromEntries(
+      body.items.map((i) => [i.number, [i.statuses, i.comments]]),
+    );
+    expect(byNum).toEqual({
+      1: [['open'], 0],
+      2: [['changes_requested'], 3],
+      3: [['changes_requested', 'approved'], 0],
+      4: [['open'], 4],
+    });
+    expect(body.counts.status).toEqual({
+      open: 2,
+      changes_requested: 2,
+      approved: 1,
+    });
+    expect(keys(await flatBody('?status=changes_requested'))).toEqual([
+      'me/solo#3',
+      'me/solo#2',
+    ]);
+  });
+
+  it("orders the caller's own PRs with review requests by the same rules, as ordinary items", async () => {
+    stubGithub({
+      scope: sample,
+      authored: [mine({ number: 5, repo: 'a/first' }), mine({ number: 6 })],
+    });
+    const body = await flatBody();
+    // dated requests first; then every null `requested_at` (o/b#4 is a review
+    // request with no known time) by repository, then number
+    expect(keys(body)).toEqual([
+      'o/a#3',
+      'o/a#1',
+      'o/b#2',
+      'a/first#5',
+      'me/solo#6',
+      'o/b#4',
+    ]);
+    // same item shape for every row: no source discriminator
+    const shape = Object.keys(body.items[0]).sort();
+    for (const it of body.items) expect(Object.keys(it).sort()).toEqual(shape);
+    expect(shape).not.toContain('sources');
+    expect(shape).not.toContain('reviewRequested');
+    expect(body.counts).toEqual({
+      total: 6,
+      pending: 4,
+      status: { open: 4, changes_requested: 1, approved: 2 },
+    });
+    expect(body.repositories.map((r) => r.name)).toEqual([
+      'a/first',
+      'me/solo',
+      'o/a',
+      'o/b',
+    ]);
+  });
+
+  it('deduplicates an overlap, keeping the review request metadata and place', async () => {
+    stubGithub({
+      scope: sample,
+      // same PR, spelled differently, with different metadata
+      authored: [mine({ repo: 'O/B', number: 2, title: 'other', reviews: [] })],
+    });
+    const body = await flatBody();
+    expect(keys(body)).toEqual(['o/a#3', 'o/a#1', 'o/b#2', 'o/b#4']);
+    expect(body.items[2]).toMatchObject({
+      repository: 'o/b',
+      title: 'PR 2',
+      statuses: ['approved'],
+      requested_at: '2026-02-01T00:00:00Z',
+    });
+    expect(body.counts).toMatchObject({ total: 4, pending: 4 });
+    expect(body.counts.status.approved).toBe(2);
+    expect(body.repositories).toEqual([
+      { name: 'o/a', count: 2 },
+      { name: 'o/b', count: 2 },
+    ]);
+  });
+
+  it("excludes closed, merged and other authors' hits, without flagging the inbox", async () => {
+    stubGithub({
+      scope: [],
+      authored: [
+        mine({ number: 1 }),
+        mine({ number: 2, state: 'CLOSED' }),
+        mine({ number: 3, state: 'MERGED' }),
+        mine({ number: 4, author: 'bob' }),
+        mine({ number: 5, author: 'ME' }), // logins are case-insensitive
+      ],
+    });
+    const body = await flatBody();
+    expect(keys(body)).toEqual(['me/solo#5', 'me/solo#1']);
+    expect(body.counts).toMatchObject({ total: 2, pending: 0 });
+    expect(body.complete).toBe(true);
+  });
+
+  it("doesn't add another author's PR that is in the review scope twice", async () => {
+    stubGithub({
+      scope: [sample[0]],
+      authored: [{ ...sample[0], author: 'alice' }],
+    });
+    const body = await flatBody();
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0].requested_at).toBe('2026-03-01T00:00:00Z');
+    expect(body.counts).toMatchObject({ total: 1, pending: 1 });
+  });
+
+  it('keeps the review-only inbox unchanged when the caller has no open PRs', async () => {
+    stubGithub({ scope: sample });
+    const body = await flatBody();
+    expect(keys(body)).toEqual(['o/a#3', 'o/a#1', 'o/b#2', 'o/b#4']);
+    expect(body.counts).toMatchObject({ total: 4, pending: 4 });
+    expect(body.complete).toBe(true);
+  });
+
+  it('is an empty inbox with neither review requests nor open PRs', async () => {
+    stubGithub({ scope: [], authored: [] });
+    const body = await flatBody();
+    expect(body.items).toEqual([]);
+    expect(body.counts).toEqual({
+      total: 0,
+      pending: 0,
+      status: { open: 0, changes_requested: 0, approved: 0 },
+    });
+    expect(body.pagination).toMatchObject({ total: 0, total_pages: 0 });
+    expect(body.complete).toBe(true);
+  });
+
+  it('filters, paginates and groups across both sources', async () => {
+    stubGithub({
+      scope: sample,
+      authored: [
+        mine({ repo: 'o/a', number: 8, reviews: ['APPROVED'] }),
+        mine({ repo: 'o/b', number: 9 }),
+      ],
+      matches: [sample[0]],
+      authoredMatches: [{ repo: 'o/b', number: 9 }],
+    });
+    const by = async (qs: string) => keys(await flatBody(qs));
+    expect(await by('?status=approved')).toEqual(['o/a#3', 'o/b#2', 'o/a#8']);
+    expect(await by('?repo=o/b')).toEqual(['o/b#2', 'o/b#9', 'o/b#4']);
+    // q narrows each source with its own scoped search
+    const q = await flatBody('?q=foo');
+    expect(keys(q)).toEqual(['o/a#1', 'o/b#9']);
+    expect(q.counts.total).toBe(6);
+    expect(q.pagination.total).toBe(2);
+    // pages are cut from the whole order, then grouped
+    const p2 = (await (
+      await get('?group_by=repository&per_page=4&page=2')
+    ).json()) as InboxGroupedResponse;
+    expect(
+      p2.groups.map((g) => [g.repository, g.items.map((i) => i.number)]),
+    ).toEqual([['o/b', [9, 4]]]);
+    expect(p2.pagination).toMatchObject({ total: 6, total_pages: 2 });
+  });
+
+  it('scopes the q searches to each source, cold and warm, and never widens', async () => {
+    const hits = (match: string): FakePR[] =>
+      match.includes('author:@me')
+        ? // authored + q: one of mine, one outside the candidates
+          [
+            { repo: 'me/solo', number: 1 },
+            { repo: 'x/elsewhere', number: 77 },
+          ]
+        : [sample[1], { repo: 'x/outside', number: 99 }];
+    stubGithub({
+      scope: sample,
+      authored: [mine({ number: 1 })],
+      matchFn: hits,
+    });
+    const cold = await flatBody('?q=cold');
+    expect(keys(cold)).toEqual(['o/b#2', 'me/solo#1']);
+    expect(calls[0].variables).toMatchObject({
+      match: expect.stringMatching(/review-requested:@me .* cold$/),
+      authoredMatch: expect.stringMatching(
+        /^is:pr is:open archived:false author:@me .* cold$/,
+      ),
+      hasMatch: true,
+    });
+    const warm = await flatBody('?q=warm');
+    expect(keys(warm)).toEqual(['o/b#2', 'me/solo#1']);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].matchOnly).toBe(true);
+    expect(calls[1].query).toMatch(/matchedAuthored: search\(/);
+    expect(calls[1].variables).toEqual({
+      match: expect.stringMatching(/review-requested:@me .* warm$/),
+      authoredMatch: expect.stringMatching(/author:@me .* warm$/),
+    });
+  });
+
+  it('marks a partial authored q search incomplete', async () => {
+    stubGithub({
+      scope: sample,
+      authored: [mine({ number: 1 })],
+      authoredMatches: [mine({ number: 1 })],
+      authoredMatchCount: 900,
+    });
+    expect((await flatBody('?q=foo')).complete).toBe(false);
+  });
+
+  describe('partial and failed reads', () => {
+    it('is incomplete past what the own-PR search read', async () => {
+      stubGithub({
+        scope: [],
+        authored: [mine({ number: 1 })],
+        authoredCount: 80,
+      });
+      const body = await flatBody();
+      expect(body.items).toHaveLength(1);
+      expect(body.complete).toBe(false);
+    });
+
+    it('drops an authored PR GitHub could not return, and does not cache that', async () => {
+      stubGithub({
+        scope: [sample[0]],
+        authored: [mine({ number: 1 }), mine({ number: 2 })],
+        errors: [{ type: 'FORBIDDEN', message: 'SAML enforcement' }],
+      });
+      const real = globalThis.fetch;
+      vi.stubGlobal('fetch', async (u: string, i: RequestInit) => {
+        const b = await (await real(u, i)).json();
+        b.data.authored.nodes[0] = null;
+        return json(b);
+      });
+      const body = await flatBody();
+      expect(keys(body)).toEqual(['o/a#1', 'me/solo#2']);
+      expect(body.complete).toBe(false);
+      stubGithub({ scope: [sample[0]], authored: [mine({ number: 1 })] });
+      expect(keys(await flatBody())).toEqual(['o/a#1', 'me/solo#1']);
+    });
+
+    it('marks incomplete when an authored PR has more reviewers than read', async () => {
+      stubGithub({
+        scope: [],
+        authored: [mine({ number: 1, reviews: ['APPROVED'] })],
+      });
+      tamper((d) => {
+        (
+          d.authored as {
+            nodes: { latestOpinionatedReviews: { totalCount: number } }[];
+          }
+        ).nodes[0].latestOpinionatedReviews.totalCount = 500;
+      });
+      expect((await flatBody()).complete).toBe(false);
+    });
+
+    it('keeps the review requests when only the authored search failed', async () => {
+      stubGithub({
+        scope: sample,
+        noAuthored: true,
+        errors: [{ type: 'INTERNAL', message: 'authored timed out' }],
+      });
+      const body = await flatBody();
+      expect(body.items).toHaveLength(4);
+      expect(body.complete).toBe(false);
+    });
+
+    it('fails rather than look complete when the authored search is missing without errors', async () => {
+      stubGithub({ scope: sample, noAuthored: true });
+      expect((await get()).status).toBe(502);
+    });
+
+    it('fails a missing authored q search without errors', async () => {
+      stubGithub({ scope: sample, matches: [sample[0]] });
+      tamper((d) => {
+        delete d.matchedAuthored;
+      });
+      expect((await get('?q=foo')).status).toBe(502);
+    });
+
+    it('maps upstream failures the same way', async () => {
+      stubGithub({ scope: [], authored: [mine({ number: 1 })], status: 403 });
+      expect((await get()).status).toBe(403);
+      stubGithub({
+        scope: [],
+        authored: [mine({ number: 1 })],
+        noData: true,
+        errors: [{ message: 'x' }],
+      });
+      expect((await get()).status).toBe(502);
+    });
+  });
+
+  describe('refresh', () => {
+    it('revalidates inside the cache TTL: new PRs appear, closed and merged ones go', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      stubGithub({
+        scope: [sample[0]],
+        authored: [mine({ number: 1 }), mine({ number: 2 })],
+      });
+      expect(keys(await flatBody())).toEqual([
+        'o/a#1',
+        'me/solo#2',
+        'me/solo#1',
+      ]);
+      // moments later: #1 merged, #2 closed (the index may still list it), #3 opened
+      vi.advanceTimersByTime(5_000);
+      stubGithub({
+        scope: [sample[0]],
+        authored: [mine({ number: 2, state: 'CLOSED' }), mine({ number: 3 })],
+      });
+      calls = [];
+      // an ordinary load is still served from the cache
+      expect(keys(await flatBody())).toEqual([
+        'o/a#1',
+        'me/solo#2',
+        'me/solo#1',
+      ]);
+      expect(calls).toHaveLength(0);
+      const fresh = await flatBody('?refresh=1');
+      expect(calls).toHaveLength(1);
+      expect(calls[0].matchOnly).toBe(false);
+      expect(keys(fresh)).toEqual(['o/a#1', 'me/solo#3']);
+      expect(fresh.counts).toMatchObject({ total: 2, pending: 1 });
+      // the fresh read is what later ordinary loads get
+      expect(keys(await flatBody())).toEqual(['o/a#1', 'me/solo#3']);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('revalidates with a q in one request and drops older matches', async () => {
+      stubGithub({
+        scope: sample,
+        authored: [mine({ number: 1 })],
+        authoredMatches: [mine({ number: 1 })],
+      });
+      await flatBody('?q=foo');
+      stubGithub({
+        scope: sample,
+        authored: [mine({ number: 4 })],
+        authoredMatches: [mine({ number: 4 })],
+      });
+      calls = [];
+      const fresh = await flatBody('?q=foo&refresh=1');
+      expect(keys(fresh)).toEqual(['me/solo#4']);
+      expect(calls).toHaveLength(1);
+      expect(calls[0].variables?.hasMatch).toBe(true);
+      expect(keys(await flatBody('?q=foo'))).toEqual(['me/solo#4']);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('does not cache a refresh read with errors', async () => {
+      stubGithub({
+        scope: [],
+        authored: [mine({ number: 1 })],
+        errors: [{ type: 'INTERNAL', message: 'x' }],
+      });
+      const first = await flatBody('?refresh=1');
+      expect(first.complete).toBe(false);
+      await flatBody();
+      expect(calls).toHaveLength(2);
+    });
+
+    it.each(['0', 'true', ''])('400s on refresh=%j', async (v) => {
+      stubGithub({ scope: sample });
+      expect((await get(`?refresh=${v}`)).status).toBe(400);
+      expect(calls).toHaveLength(0);
+    });
   });
 });

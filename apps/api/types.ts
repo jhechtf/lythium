@@ -636,13 +636,16 @@ export interface InboxItem {
   comments: number;
   additions: number;
   deletions: number;
-  /** Latest time review was requested from the caller; null when unknown. */
+  /**
+   * Latest time review was requested from the caller; null when unknown or
+   * when there is no request (the caller's own PRs).
+   */
   requested_at: string | null;
 }
 
 export interface InboxRepository {
   name: string;
-  /** PRs awaiting the caller's review in this repository. */
+  /** Inbox PRs in this repository. */
   count: number;
 }
 
@@ -652,9 +655,11 @@ export interface InboxGroup {
 }
 
 export interface InboxCounts {
+  /** Every PR in the inbox: review requests and the caller's own open PRs. */
+  total: number;
   /** "N reviews pending": every PR awaiting the caller's review. */
   pending: number;
-  /** PRs holding each status (they overlap, so they can sum past `pending`). */
+  /** PRs holding each status (they overlap, so they can sum past `total`). */
   status: Record<InboxStatus, number>;
 }
 
@@ -677,14 +682,15 @@ interface InboxResponseBase {
   pagination: InboxPagination;
   /**
    * False when the inbox is known to be partial: more than the API reads
-   * (100 PRs), GitHub flagged the search incomplete, or a PR couldn't be read.
+   * (100 PRs per search), GitHub flagged the search incomplete, or a PR
+   * couldn't be read.
    * Counts then cover what was read.
    */
   complete: boolean;
 }
 
 /**
- * Items are ordered by `requested_at` (newest first, unknown last), then
+ * Items are ordered by `requested_at` (newest first, null last), then
  * repository (case-insensitive), then PR number (descending). Pages are cut
  * from that order before grouping.
  */

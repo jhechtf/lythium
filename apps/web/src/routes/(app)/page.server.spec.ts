@@ -9,6 +9,7 @@ const inbox = {
   group_by: 'none',
   items: [],
   counts: {
+    total: 0,
     pending: 0,
     status: { open: 0, approved: 0, changes_requested: 0 },
   },
@@ -23,6 +24,8 @@ const run = (
   search: string,
   fetch: typeof globalThis.fetch,
   token?: string,
+  // In-app navigation by default; a full page load is `false`.
+  isDataRequest = true,
 ) => {
   cookies.get.mockReturnValue(token);
   // biome-ignore lint/suspicious/noExplicitAny: partial load event
@@ -30,6 +33,7 @@ const run = (
     url: new URL(`http://web.test/${search}`),
     cookies,
     fetch,
+    isDataRequest,
   });
 };
 
@@ -93,6 +97,29 @@ describe('inbox load', () => {
       group_by: 'repository',
       page: '3',
     });
+  });
+
+  it('revalidates on a full page load (open, reload, Retry), not on in-app navigation', async () => {
+    const full = reply(200, inbox);
+    await run('?q=bug&page=2', full, 't', false);
+    const url = new URL((full.mock.calls[0] as unknown as [string])[0]);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      group_by: 'none',
+      page: '2',
+      q: 'bug',
+      refresh: '1',
+    });
+    const nav = reply(200, inbox);
+    await run('?q=bug&page=2', nav, 't', true);
+    const navUrl = new URL((nav.mock.calls[0] as unknown as [string])[0]);
+    expect(navUrl.searchParams.has('refresh')).toBe(false);
+  });
+
+  it('ignores a refresh param in the page URL', async () => {
+    const fetch = reply(200, inbox);
+    await run('?refresh=1', fetch, 't', true);
+    const url = new URL((fetch.mock.calls[0] as unknown as [string])[0]);
+    expect(url.searchParams.has('refresh')).toBe(false);
   });
 
   it('drops invalid status, group and page values', async () => {

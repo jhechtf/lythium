@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { inboxHref, parseInboxQuery, prHref, relativeTime } from './inbox';
+import {
+  hasOwnPRs,
+  inboxApiParams,
+  inboxHref,
+  inboxNoun,
+  inboxTotal,
+  parseInboxQuery,
+  prHref,
+  relativeTime,
+} from './inbox';
 
 const parse = (s: string) => parseInboxQuery(new URLSearchParams(s));
 
@@ -46,5 +55,34 @@ describe('relativeTime', () => {
   it('does not invent a time', () => {
     expect(relativeTime(null, now)).toBeNull();
     expect(relativeTime('garbage', now)).toBeNull();
+  });
+});
+
+describe('inboxApiParams', () => {
+  it('asks for a refresh only when told to', () => {
+    const q = parse('q=bug');
+    expect(inboxApiParams(q).has('refresh')).toBe(false);
+    expect(inboxApiParams(q, { refresh: true }).get('refresh')).toBe('1');
+  });
+});
+
+describe("the caller's own PRs", () => {
+  const counts = (pending: number) => ({
+    total: 3,
+    pending,
+    status: { open: 3, approved: 0, changes_requested: 0 },
+  });
+  it('tells a review-only inbox from one holding your PRs', () => {
+    expect(hasOwnPRs(counts(3))).toBe(false);
+    expect(hasOwnPRs(counts(2))).toBe(true);
+  });
+  it('keeps "reviews" for a review-only inbox', () => {
+    expect(inboxNoun(1, counts(3))).toBe('review');
+    expect(inboxNoun(2, counts(3))).toBe('reviews');
+    expect(inboxNoun(1, counts(2))).toBe('pull request');
+    expect(inboxNoun(4, counts(2))).toBe('pull requests');
+  });
+  it('totals the whole inbox', () => {
+    expect(inboxTotal(counts(2))).toBe(3);
   });
 });
