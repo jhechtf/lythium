@@ -20,16 +20,55 @@ export function createState(): string {
  * Anything else (absolute URLs, `//host`, `/\host`, control chars) becomes `/`.
  */
 export function safeRedirectPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith('/')) return '/';
+  if (!value?.startsWith('/')) return '/';
   if (value.startsWith('//') || value.startsWith('/\\')) return '/';
   // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control chars is the point
   if (/[\u0000-\u001f\u007f\\]/.test(value)) return '/';
   return value;
 }
 
-export function buildAuthorizeUrl(clientId: string, state: string): string {
+/** Where GitHub sends the user back after authorizing. */
+export const CALLBACK_PATH = '/auth/github/callback';
+
+export type RedirectUriResult =
+  | { ok: true; redirectUri?: string }
+  | { ok: false; status: number; message: string };
+
+/**
+ * Picks the `redirect_uri` for a request from `GITHUB_OAUTH_ORIGINS`, a
+ * comma-separated list of exact origins. Unset, there is none and GitHub uses
+ * the App's default callback URL. Set, the request's origin must equal one of
+ * them, and the result is that origin plus `CALLBACK_PATH`; any other origin is
+ * refused.
+ */
+export function resolveRedirectUri(
+  trustedOrigins: string | undefined,
+  requestOrigin: string,
+): RedirectUriResult {
+  const origins = (trustedOrigins ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (origins.length === 0) return { ok: true };
+  const origin = origins.find((o) => o === requestOrigin);
+  if (!origin) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Sign-in is not available on this address.',
+    };
+  }
+  return { ok: true, redirectUri: `${origin}${CALLBACK_PATH}` };
+}
+
+export function buildAuthorizeUrl(
+  clientId: string,
+  state: string,
+  redirectUri?: string,
+): string {
   const url = new URL(AUTHORIZE_URL);
   url.searchParams.set('client_id', clientId);
+  if (redirectUri) url.searchParams.set('redirect_uri', redirectUri);
   url.searchParams.set('state', state);
   return url.toString();
 }
@@ -62,6 +101,8 @@ interface CompleteLoginInput {
   stateCookie: string | undefined;
   clientId: string;
   clientSecret: string;
+  /** Must be the `redirect_uri` sent to the authorize URL, if one was. */
+  redirectUri?: string;
   fetch: typeof fetch;
 }
 
@@ -78,7 +119,7 @@ const GITHUB_UNAVAILABLE: LoginResult = {
 export async function completeLogin(
   input: CompleteLoginInput,
 ): Promise<LoginResult> {
-  const { params, stateCookie, clientId, clientSecret } = input;
+  const { params, stateCookie, clientId, clientSecret, redirectUri } = input;
 
   if (!statesMatch(stateCookie, params.get('state'))) {
     return {
@@ -120,6 +161,7 @@ export async function completeLogin(
         client_id: clientId,
         client_secret: clientSecret,
         code,
+        ...(redirectUri ? { redirect_uri: redirectUri } : {}),
       }),
     });
     if (!res.ok) return GITHUB_UNAVAILABLE;
