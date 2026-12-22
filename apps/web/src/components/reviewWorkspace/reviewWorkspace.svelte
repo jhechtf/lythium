@@ -171,6 +171,8 @@
 </div>
 
 <style>
+  @reference "#app.css";
+
   .review {
     --border: light-dark(#e2e8f0, #21262d);
     --muted: light-dark(#475569, #8b949e);
@@ -240,30 +242,31 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: --spacing(2);
   }
 
   .layout {
     display: flex;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background-color: var(--surface);
+    padding: --spacing(0.5);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-md);
+    background-color: var(--color-card-token);
 
     & label {
-      padding: 3px 10px;
-      border-radius: 4px;
-      color: var(--muted);
+      padding: --spacing(0.75) --spacing(2.5);
+      border-radius: var(--radius-sm);
+      color: var(--color-muted-token);
+      /* Matches the filter input beside it. */
       font-size: 13px;
       cursor: pointer;
 
       &.checked {
-        background-color: light-dark(#e2e8f0, #30363d);
-        color: light-dark(#0f172a, #c9d1d9);
+        background-color: var(--color-selected-token);
+        color: var(--color-on-card-token);
       }
 
       &:has(input:focus-visible) {
-        outline: 2px solid light-dark(#2563eb, #1f6feb);
+        outline: 2px solid var(--color-focus-token);
         outline-offset: -1px;
       }
     }

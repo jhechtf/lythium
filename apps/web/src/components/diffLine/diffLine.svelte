@@ -114,7 +114,10 @@ const markers: Record<DiffLineType, string> = {
     /* 17px row minus the 1px top/bottom border, so the gutter never grows the row. */
     line-height: 15px;
 
-    /* One 28px number cell inside the same 8px inset. */
+    /*
+     * One 28px number cell inside the same 8px inset. Pixels, like the rest
+     * of the gutter, so the hunk band's 72px offset in DiffCard still lines up.
+     */
     &.single {
       width: 44px;
     }

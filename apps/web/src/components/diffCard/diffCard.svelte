@@ -251,22 +251,26 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 
     & .hunk {
-      /* Same height on both sides, even where the band has no text. */
+      /*
+       * Same height on both sides, even where the band has no text: the 17px
+       * line plus 2px above and below. Pixels, like the DiffLine rows they
+       * sit between, so the sides stay level at any root font size.
+       */
       box-sizing: border-box;
       min-height: 21px;
-      /* Lines up with the code after the one-number gutter and the marker. */
+      /* Lines up with the code: 44px gutter + 24px marker + 4px code inset. */
       padding-left: 72px;
     }
   }
 
   .side.new {
-    border-left: 1px solid light-dark(#e2e8f0, #21262d);
+    border-left: 1px solid var(--color-card-border-token);
   }
 
-  /* No line on this side; one line high. */
+  /* No line on this side; exactly one DiffLine row (17px) high. */
   .blank {
     height: 17px;
-    background-color: light-dark(#f8fafc, #0f1115);
+    background-color: var(--color-canvas-token);
   }
 
   .note {

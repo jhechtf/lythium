@@ -57,6 +57,8 @@ body {
   --color-subtle-token: light-dark(var(--color-slate-400), #8b949e);
   --color-hunk-token: light-dark(var(--color-slate-500), #8b949e);
   --color-focus-token: light-dark(var(--color-blue-600), #1f6feb);
+  /* The chosen option in a segmented control, e.g. the diff layout switch. */
+  --color-selected-token: light-dark(var(--color-slate-200), #30363d);
   --color-link-token: light-dark(var(--color-blue-600), #58a6ff);
   --color-danger-token: light-dark(var(--color-red-700), #f85149);
   --color-success-token: light-dark(var(--color-green-700), #3fb950);

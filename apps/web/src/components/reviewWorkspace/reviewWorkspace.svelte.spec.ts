@@ -193,6 +193,34 @@ describe('ReviewWorkspace', () => {
       summary('src/b.ts').click();
       await expect.poll(() => layoutOf('src/b.ts')).toBe('split');
     });
+
+    it.each(['light', 'dark'])(
+      'tells the chosen layout apart from keyboard focus in %s',
+      async (scheme) => {
+        await render(ReviewWorkspace, { files: [file('z.ts')] });
+        document.body.style.colorScheme = scheme;
+        const label = (name: string) =>
+          radio(name).element().closest('label') as HTMLElement;
+        const [chosen, other] = [label('Unified'), label('Side-by-side')];
+        const bg = (el: HTMLElement) => getComputedStyle(el).backgroundColor;
+        const fill = bg(chosen);
+        expect(fill).not.toBe(bg(other));
+        expect(getComputedStyle(chosen).color).not.toBe(
+          getComputedStyle(other).color,
+        );
+
+        radio('Unified').element().focus();
+        await userEvent.keyboard('{ArrowRight}');
+        await expect.element(radio('Side-by-side')).toBeChecked();
+        // Focus moved with the choice: a focus ring on top of the fill.
+        const focused = getComputedStyle(other);
+        expect(focused.outlineStyle).toBe('solid');
+        expect(focused.outlineColor).not.toBe(focused.backgroundColor);
+        expect(focused.backgroundColor).toBe(fill);
+        expect(getComputedStyle(chosen).outlineStyle).toBe('none');
+        document.body.style.colorScheme = '';
+      },
+    );
   });
 
   describe('Viewed marks', () => {
