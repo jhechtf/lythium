@@ -12,6 +12,37 @@
   );
   const files = $derived(item?.diff.files ?? []);
   const totals = $derived(diffTotals(files));
+
+  // Marks belong to one head sha. If the diff shows another (a push landed
+  // between the two requests), marks would land on code that isn't shown.
+  const marksMatch = $derived(
+    !!data.progress &&
+      data.progress.headSha.toLowerCase() === item?.pr.head.sha.toLowerCase(),
+  );
+  const viewed = $derived(
+    data.progress && marksMatch
+      ? { paths: data.progress.viewedPaths, save: saveViewed }
+      : undefined,
+  );
+  const viewedNotice = $derived(
+    files.length === 0 || marksMatch
+      ? undefined
+      : data.progress
+        ? 'This pull request changed since the diff loaded. Reload to mark files as viewed.'
+        : 'Viewed marks are unavailable right now.',
+  );
+
+  async function saveViewed(path: string, viewed: boolean) {
+    const res = await fetch(
+      `/pr/${encodeURIComponent(data.owner)}/${encodeURIComponent(data.repo)}/${data.number}/viewed`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, viewed }),
+      },
+    );
+    if (!res.ok) throw new Error(`Saving the viewed mark failed (${res.status})`);
+  }
 </script>
 
 <svelte:head>
@@ -60,7 +91,7 @@
   <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
   {#key data.number}
     <div class="layout">
-      <ReviewWorkspace {files} />
+      <ReviewWorkspace {files} {viewed} {viewedNotice} />
       <PrInfoPanel details={data.details} checks={data.checks} />
     </div>
   {/key}

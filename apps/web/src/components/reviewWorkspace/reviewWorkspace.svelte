@@ -1,17 +1,29 @@
 <script lang="ts" module>
   import type { DiffFile } from '@lythium/api/types';
 
+  /** The reviewer's own Viewed marks, at the head sha the diff shows. */
+  export type ViewedMarks = {
+    /** Files already marked viewed when the page loaded. */
+    paths: string[];
+    /** Saves one file's mark; rejects if it wasn't saved. */
+    save: (path: string, viewed: boolean) => Promise<void>;
+  };
+
   export type ReviewWorkspaceProps = {
     /** Every file the PR changes. */
     files: DiffFile[];
+    /** Without marks, files have no Viewed checkbox. */
+    viewed?: ViewedMarks;
+    /** Why Viewed marks are off, when they are. */
+    viewedNotice?: string;
   };
 </script>
 
 <script lang="ts">
   import { SearchIcon } from 'lucide-svelte';
   import { Debounced } from 'runed';
-  import { tick } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { tick, untrack } from 'svelte';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import DiffCard, {
     LARGE_DIFF_LINES,
   } from '#components/diffCard/diffCard.svelte';
@@ -22,7 +34,7 @@
     filterFiles,
   } from '#lib/review/fileTree.ts';
 
-  let { files }: ReviewWorkspaceProps = $props();
+  let { files, viewed, viewedNotice }: ReviewWorkspaceProps = $props();
 
   let query = $state('');
   // Filtering mounts and unmounts whole diffs, so wait for a pause in typing.
@@ -31,13 +43,40 @@
   // Only files the reviewer opened or closed; the rest use the default. Kept
   // here, not in the cards, so filtering doesn't lose it.
   const toggled = new SvelteMap<string, boolean>();
+  // Viewed files start collapsed. Marks are separate from `toggled`: opening a
+  // viewed file doesn't unmark it, and closing a file doesn't mark it.
+  const viewedPaths = new SvelteSet<string>(untrack(() => viewed?.paths));
+  const saving = new SvelteSet<string>();
+  let viewedError = $state('');
 
   const tree = $derived(buildFileTree(filterFiles(files, filter.current)));
   const visible = $derived(filesInTreeOrder(tree));
 
   const anchor = (path: string) => `file-${path}`;
   const isOpen = (file: DiffFile) =>
-    toggled.get(file.filename) ?? file.changes <= LARGE_DIFF_LINES;
+    toggled.get(file.filename) ??
+    (!viewedPaths.has(file.filename) && file.changes <= LARGE_DIFF_LINES);
+
+  async function setViewed(path: string, next: boolean) {
+    if (!viewed || saving.has(path)) return;
+    const before = toggled.get(path);
+    const mark = (on: boolean) =>
+      on ? viewedPaths.add(path) : viewedPaths.delete(path);
+    viewedError = '';
+    mark(next);
+    // Back to the default for its new mark: collapsed once viewed.
+    toggled.delete(path);
+    saving.add(path);
+    try {
+      await viewed.save(path, next);
+    } catch {
+      mark(!next);
+      if (before !== undefined && !toggled.has(path)) toggled.set(path, before);
+      viewedError = `Couldn’t save ${path} as ${next ? 'viewed' : 'not viewed'}. Try again.`;
+    } finally {
+      saving.delete(path);
+    }
+  }
 
   async function jumpTo(path: string) {
     selected = path;
@@ -63,6 +102,12 @@
         Showing {visible.length} of {files.length} changed
         {files.length === 1 ? 'file' : 'files'}.
       </p>
+      {#if viewedNotice}
+        <p class="summary">{viewedNotice}</p>
+      {/if}
+      {#if viewedError}
+        <p class="error" role="alert">{viewedError}</p>
+      {/if}
     </header>
 
     <label class="filter">
@@ -75,6 +120,11 @@
       <DiffCard
         {file}
         id={anchor(file.filename)}
+        viewed={viewedPaths.has(file.filename)}
+        viewedBusy={saving.has(file.filename)}
+        onviewedchange={viewed
+          ? (next) => setViewed(file.filename, next)
+          : undefined}
         bind:open={
           () => isOpen(file),
           (open) => {
@@ -141,6 +191,13 @@
     color: light-dark(#0f172a, #c9d1d9);
     font-size: 22px;
     font-weight: var(--font-weight-bold);
+  }
+
+  .error {
+    color: light-dark(#b91c1c, #f85149);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   .summary,

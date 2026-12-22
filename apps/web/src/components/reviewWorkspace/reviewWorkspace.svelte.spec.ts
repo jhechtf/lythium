@@ -1,6 +1,6 @@
 import type { DiffFile } from '@lythium/api/types';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import ReviewWorkspace from './reviewWorkspace.svelte';
@@ -20,6 +20,10 @@ const card = (path: string) =>
   document.getElementById(`file-${path}`) as HTMLDetailsElement | null;
 const treeItem = (name: string) =>
   page.getByRole('button', { name, exact: true });
+const viewedBox = (path: string) =>
+  page.getByRole('checkbox', { name: `Viewed: ${path}` });
+const summary = (path: string) =>
+  card(path)?.querySelector('summary') as HTMLElement;
 
 // The file tree is hidden on narrow screens, and Vitest's default is a phone.
 beforeEach(() => page.viewport(1280, 800));
@@ -80,5 +84,135 @@ describe('ReviewWorkspace', () => {
     await expect
       .element(page.getByText(/no changed files to show/))
       .toBeVisible();
+  });
+
+  describe('Viewed marks', () => {
+    const marks = (paths: string[] = [], save = vi.fn(async () => {})) => ({
+      paths,
+      save,
+    });
+
+    it('has no checkboxes without marks', async () => {
+      await render(ReviewWorkspace, { files });
+      expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+    });
+
+    it('collapses only the ticked file and saves the mark', async () => {
+      const viewed = marks();
+      await render(ReviewWorkspace, { files, viewed });
+      await viewedBox('z.ts').click();
+      await expect.poll(() => card('z.ts')?.open).toBe(false);
+      expect(viewed.save).toHaveBeenCalledWith('z.ts', true);
+      expect(card('src/b.ts')?.open).toBe(true);
+      await expect.element(viewedBox('src/b.ts')).not.toBeChecked();
+      expect(card('src/big.ts')?.open).toBe(false);
+    });
+
+    it('clears a mark and reopens the file', async () => {
+      const viewed = marks(['z.ts']);
+      await render(ReviewWorkspace, { files, viewed });
+      expect(card('z.ts')?.open).toBe(false);
+      await viewedBox('z.ts').click();
+      expect(viewed.save).toHaveBeenCalledWith('z.ts', false);
+      await expect.poll(() => card('z.ts')?.open).toBe(true);
+      await expect.element(viewedBox('z.ts')).not.toBeChecked();
+    });
+
+    it('keeps the disclosure and the mark independent', async () => {
+      const viewed = marks(['z.ts']);
+      await render(ReviewWorkspace, { files, viewed });
+      // Reopening a viewed file keeps it viewed.
+      summary('z.ts').focus();
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => card('z.ts')?.open).toBe(true);
+      await expect.element(viewedBox('z.ts')).toBeChecked();
+      // Closing an unviewed file doesn't mark it.
+      summary('src/b.ts').click();
+      await expect.poll(() => card('src/b.ts')?.open).toBe(false);
+      await expect.element(viewedBox('src/b.ts')).not.toBeChecked();
+      expect(viewed.save).not.toHaveBeenCalled();
+    });
+
+    it('opens a viewed file picked in the tree without unmarking it', async () => {
+      const viewed = marks(['src/b.ts']);
+      await render(ReviewWorkspace, { files, viewed });
+      expect(card('src/b.ts')?.open).toBe(false);
+      await treeItem('b.ts').click();
+      await expect.poll(() => card('src/b.ts')?.open).toBe(true);
+      await expect.element(viewedBox('src/b.ts')).toBeChecked();
+      expect(viewed.save).not.toHaveBeenCalled();
+    });
+
+    it('keeps marks while files are filtered out', async () => {
+      await render(ReviewWorkspace, { files, viewed: marks() });
+      await viewedBox('z.ts').click();
+      const input = page.getByPlaceholder('Filter files...');
+      await input.fill('src');
+      await expect.poll(() => card('z.ts')).toBeNull();
+      await input.fill('');
+      await expect.element(viewedBox('z.ts')).toBeChecked();
+      expect(card('z.ts')?.open).toBe(false);
+    });
+
+    it('keeps the large-diff default for unviewed files', async () => {
+      await render(ReviewWorkspace, { files, viewed: marks(['z.ts']) });
+      expect(card('src/big.ts')?.open).toBe(false);
+      expect(card('src/b.ts')?.open).toBe(true);
+    });
+
+    it('restores the file and says so when saving fails', async () => {
+      const save = vi.fn(async () => {
+        throw new Error('down');
+      });
+      await render(ReviewWorkspace, { files, viewed: marks([], save) });
+      await viewedBox('z.ts').click();
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent('Couldn’t save z.ts as viewed. Try again.');
+      await expect.element(viewedBox('z.ts')).not.toBeChecked();
+      expect(card('z.ts')?.open).toBe(true);
+    });
+
+    it('keeps a failed clear marked and collapsed', async () => {
+      const save = vi.fn(async () => {
+        throw new Error('down');
+      });
+      await render(ReviewWorkspace, { files, viewed: marks(['z.ts'], save) });
+      await viewedBox('z.ts').click();
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent('Couldn’t save z.ts as not viewed. Try again.');
+      await expect.element(viewedBox('z.ts')).toBeChecked();
+      expect(card('z.ts')?.open).toBe(false);
+    });
+
+    it('ignores clicks until the previous change has saved', async () => {
+      let finish = () => {};
+      const save = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      await render(ReviewWorkspace, { files, viewed: marks([], save) });
+      await viewedBox('z.ts').click();
+      await viewedBox('z.ts').click({ force: true });
+      expect(save).toHaveBeenCalledTimes(1);
+      await expect.element(viewedBox('z.ts')).toBeChecked();
+      finish();
+      await expect
+        .element(viewedBox('z.ts'))
+        .not.toHaveAttribute('aria-disabled');
+    });
+
+    it('shows why marks are off', async () => {
+      await render(ReviewWorkspace, {
+        files,
+        viewedNotice: 'Viewed marks are unavailable right now.',
+      });
+      await expect
+        .element(page.getByText('Viewed marks are unavailable right now.'))
+        .toBeVisible();
+    });
   });
 });

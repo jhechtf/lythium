@@ -63,8 +63,42 @@ describe('review load', () => {
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       'http://api.test/repos/github/acme/web/pr/7',
       'http://api.test/repos/github/acme/web/pr/7/checks',
+      'http://api.test/repos/github/acme/web/pr/7/progress',
       'http://api.test/repos/github/acme/web/pr/7/diff',
     ]);
+  });
+
+  it("passes on the reviewer's viewed files and the head they belong to", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/diff')) return Response.json({ stack: [] });
+      if (url.endsWith('/progress')) {
+        return Response.json({
+          headSha: 'abc',
+          groups: { total: 0, reviewed: 0, reviewedIds: [] },
+          files: { total: 2, viewed: 1, viewedPaths: ['src/a.ts'] },
+        });
+      }
+      return Response.json(null);
+    });
+    const data = await run('', fetch as typeof globalThis.fetch, 't').result;
+    expect(data.progress).toEqual({
+      headSha: 'abc',
+      viewedPaths: ['src/a.ts'],
+    });
+  });
+
+  it.each([
+    ['fails', async () => Response.json({ error: 'x' }, { status: 503 })],
+    ['is unreachable', async () => Promise.reject(new Error('down'))],
+    ['is malformed', async () => Response.json({ files: {} })],
+  ])('still loads the diff when progress %s', async (_, progress) => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/diff')) return Response.json({ stack: [] });
+      if (url.endsWith('/progress')) return progress();
+      return Response.json(null);
+    });
+    const data = await run('', fetch as typeof globalThis.fetch, 't').result;
+    expect(data).toMatchObject({ stack: [], progress: null });
   });
 
   it('clears an expired session and sends the user to sign in', async () => {

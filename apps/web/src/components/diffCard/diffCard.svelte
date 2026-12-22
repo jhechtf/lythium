@@ -6,8 +6,14 @@
 
   export type DiffCardProps = {
     file: DiffFile;
-    /** Whether the diff is shown. Defaults to open, except for large diffs. */
+    /** Whether the diff is shown. Defaults to open, except for large or viewed diffs. */
     open?: boolean;
+    /** Whether the reviewer marked this file viewed. */
+    viewed?: boolean;
+    /** Shows the Viewed checkbox; called when the reviewer ticks or clears it. */
+    onviewedchange?: (viewed: boolean) => void;
+    /** A Viewed change is still saving, so the checkbox ignores clicks. */
+    viewedBusy?: boolean;
     /** Anchor for jumping to this file. */
     id?: string;
   };
@@ -20,9 +26,19 @@
 
   let {
     file,
-    open = $bindable(file.changes <= LARGE_DIFF_LINES),
+    viewed = false,
+    open = $bindable(file.changes <= LARGE_DIFF_LINES && !viewed),
     id,
+    onviewedchange,
+    viewedBusy = false,
   }: DiffCardProps = $props();
+
+  function toggleViewed(event: Event & { currentTarget: HTMLInputElement }) {
+    const checked = event.currentTarget.checked;
+    onviewedchange?.(checked);
+    // Viewing a file folds it away; clearing the mark leaves it as it is.
+    if (checked) open = false;
+  }
 
   // Rows only exist while the card is open, so collapsed files cost nothing.
   const hunks = $derived(open ? parsePatch(file.patch) : []);
@@ -48,7 +64,27 @@
       filename={file.filename}
       additions={file.additions}
       deletions={file.deletions}
-    />
+    >
+      {#snippet end()}
+        {#if onviewedchange}
+          <!-- A checkbox inside the summary is its own activation target, so it
+               never opens or closes the card. -->
+          <label class="viewed">
+            <input
+              type="checkbox"
+              aria-label="Viewed: {file.filename}"
+              checked={viewed}
+              aria-disabled={viewedBusy || undefined}
+              onclick={(event) => {
+                if (viewedBusy) event.preventDefault();
+              }}
+              onchange={toggleViewed}
+            >
+            Viewed
+          </label>
+        {/if}
+      {/snippet}
+    </FileCardHeader>
   </summary>
 
   {#if open}
@@ -98,6 +134,27 @@
       outline: 2px solid light-dark(#2563eb, #1f6feb);
       outline-offset: -2px;
       border-radius: 12px;
+    }
+  }
+
+  .viewed {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    color: light-dark(#475569, #8b949e);
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 12px;
+    cursor: pointer;
+
+    & input {
+      margin: 0;
+      accent-color: light-dark(#2563eb, #1f6feb);
+      cursor: inherit;
+    }
+
+    & input[aria-disabled] {
+      cursor: progress;
     }
   }
 

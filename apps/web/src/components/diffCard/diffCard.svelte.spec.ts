@@ -1,6 +1,6 @@
 import type { DiffFile } from '@lythium/api/types';
-import { describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import DiffCard, { LARGE_DIFF_LINES } from './diffCard.svelte';
@@ -16,6 +16,9 @@ const file = (extra: Partial<DiffFile> = {}): DiffFile => ({
 });
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('.diff-line')];
+const details = () => document.querySelector('details') as HTMLDetailsElement;
+const checkbox = () =>
+  page.getByRole('checkbox', { name: 'Viewed: src/admin.ts' });
 
 describe('DiffCard', () => {
   it('shows the header, hunk line and numbered rows', async () => {
@@ -77,5 +80,69 @@ describe('DiffCard', () => {
       open: true,
     });
     await expect.element(page.getByText(message)).toBeVisible();
+  });
+
+  describe('Viewed checkbox', () => {
+    it('is left out without a handler', async () => {
+      await render(DiffCard, { file: file() });
+      expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+    });
+
+    it('collapses the diff when ticked, keeping the header', async () => {
+      const onviewedchange = vi.fn();
+      await render(DiffCard, { file: file(), onviewedchange });
+      await checkbox().click();
+      expect(onviewedchange).toHaveBeenCalledWith(true);
+      await expect.poll(() => details().open).toBe(false);
+      await expect.element(page.getByText('admin.ts')).toBeVisible();
+      await expect.element(checkbox()).toBeVisible();
+    });
+
+    it('starts viewed files collapsed and clears without reopening', async () => {
+      const onviewedchange = vi.fn();
+      await render(DiffCard, { file: file(), viewed: true, onviewedchange });
+      expect(details().open).toBe(false);
+      await expect.element(checkbox()).toBeChecked();
+      await checkbox().click();
+      expect(onviewedchange).toHaveBeenCalledWith(false);
+      expect(details().open).toBe(false);
+    });
+
+    it('toggles from the keyboard without touching the disclosure', async () => {
+      const onviewedchange = vi.fn();
+      await render(DiffCard, {
+        file: file(),
+        viewed: true,
+        open: true,
+        onviewedchange,
+      });
+      checkbox().element().focus();
+      await userEvent.keyboard(' ');
+      expect(onviewedchange).toHaveBeenCalledWith(false);
+      expect(details().open).toBe(true);
+      expect(document.activeElement).toBe(checkbox().element());
+    });
+
+    it('opens a viewed file from the header without unmarking it', async () => {
+      const onviewedchange = vi.fn();
+      await render(DiffCard, { file: file(), viewed: true, onviewedchange });
+      await page.getByText('admin.ts').click();
+      await expect.poll(() => rows().length).toBe(3);
+      await expect.element(checkbox()).toBeChecked();
+      expect(onviewedchange).not.toHaveBeenCalled();
+    });
+
+    it('ignores clicks while a change is saving', async () => {
+      const onviewedchange = vi.fn();
+      await render(DiffCard, {
+        file: file(),
+        onviewedchange,
+        viewedBusy: true,
+      });
+      await checkbox().click({ force: true });
+      expect(onviewedchange).not.toHaveBeenCalled();
+      await expect.element(checkbox()).not.toBeChecked();
+      await expect.element(checkbox()).toHaveAttribute('aria-disabled', 'true');
+    });
   });
 });
