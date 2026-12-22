@@ -65,10 +65,14 @@ body {
 }
 
 @layer base {
+  /* Set on :root so light-dark() tokens defined there resolve for every element. */
+  :root {
+    color-scheme: light dark;
+  }
+
   body {
     background-color: var(--color-page-bg);
     color: var(--color-page-fg);
-    color-scheme: light dark;
   }
 
   h1 {
