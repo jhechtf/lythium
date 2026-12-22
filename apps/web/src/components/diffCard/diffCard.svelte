@@ -111,6 +111,8 @@
 </details>
 
 <style>
+  @reference "#app.css";
+
   .diff-card {
     overflow: clip;
     border: 1px solid light-dark(#e2e8f0, #21262d);
@@ -141,15 +143,16 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 6px;
-    color: light-dark(#475569, #8b949e);
-    font-family: var(--font-sans, system-ui, sans-serif);
-    font-size: 12px;
+    gap: --spacing(1.5);
+    color: light-dark(var(--color-slate-600), var(--color-zinc-400));
+    /* The header around it is monospace; the label uses the app's sans font. */
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
     cursor: pointer;
 
     & input {
       margin: 0;
-      accent-color: light-dark(#2563eb, #1f6feb);
+      accent-color: light-dark(var(--color-blue-600), var(--color-blue-500));
       cursor: inherit;
     }
 
