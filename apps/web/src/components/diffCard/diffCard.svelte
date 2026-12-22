@@ -4,6 +4,9 @@
   /** Files with more changed lines than this start collapsed. */
   export const LARGE_DIFF_LINES = 500;
 
+  /** One column of old and new lines, or old on the left and new on the right. */
+  export type DiffLayout = 'unified' | 'split';
+
   export type DiffCardProps = {
     file: DiffFile;
     /** Whether the diff is shown. Defaults to open, except for large or viewed diffs. */
@@ -16,6 +19,8 @@
     viewedBusy?: boolean;
     /** Anchor for jumping to this file. */
     id?: string;
+    /** How the diff's lines are laid out. Defaults to unified. */
+    layout?: DiffLayout;
   };
 </script>
 
@@ -24,6 +29,7 @@
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
   import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
   import { parsePatch } from '#lib/review/patch.ts';
+  import { type SplitCell, splitHunk } from '#lib/review/split.ts';
 
   let {
     file,
@@ -32,6 +38,7 @@
     id,
     onviewedchange,
     viewedBusy = false,
+    layout = 'unified',
   }: DiffCardProps = $props();
 
   function toggleViewed(event: Event & { currentTarget: HTMLInputElement }) {
@@ -51,6 +58,10 @@
     return highlightRows(file.filename, hunks, tokens);
   });
 
+  // Pairs reuse the parsed rows and their indices, so switching layouts keeps
+  // the tokens already highlighted.
+  const splitRows = $derived(layout === 'split' ? hunks.map(splitHunk) : []);
+
   const label = $derived(`Diff of ${file.filename}`);
 
   const emptyMessage = $derived(
@@ -61,6 +72,39 @@
         : 'GitHub did not include this diff, usually because it is too large.',
   );
 </script>
+
+<!--
+  One side of the side-by-side layout. Each side scrolls on its own, so a long
+  line on one side never pushes the other out of view. Every row is one line
+  high and both sides have the same rows, so they stay level.
+-->
+{#snippet splitSide(side: 'old' | 'new')}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll long lines -->
+  <section class="scroller side {side}" aria-label="{side === 'old' ? 'Old' : 'New'} version of {file.filename}" tabindex="0">
+    <div class="lines">
+      {#each hunks as hunk, index (index)}
+        <!-- The header reads once, on the old side; the new side keeps its band. -->
+        <div class="hunk" aria-hidden={side === 'new' || undefined}>
+          {side === 'old' ? hunk.header : ''}
+        </div>
+        {#each splitRows[index] as pair, pairIndex (pairIndex)}
+          {@const entry: SplitCell | null =
+            side === 'old' ? pair.left : pair.right}
+          {#if entry}
+            <DiffLine
+              {...entry.row}
+              {side}
+              tokens={tokens[index][entry.index].value}
+            />
+          {:else}
+            <div class="blank"></div>
+          {/if}
+        {/each}
+      {/each}
+    </div>
+  </section>
+{/snippet}
 
 <!--
   Figma file card (node 21:697 dark, in 21:459; light in 21:4): File Card Header
@@ -100,18 +144,25 @@
       <p class="note">Renamed from <code>{file.previous_filename}</code></p>
     {/if}
     {#if hunks.length > 0}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll long lines -->
-      <section class="scroller" aria-label={label} tabindex="0">
-        <div class="lines">
-          {#each hunks as hunk, index (index)}
-            <div class="hunk">{hunk.header}</div>
-            {#each hunk.rows as row, rowIndex (rowIndex)}
-              <DiffLine {...row} tokens={tokens[index][rowIndex].value} />
-            {/each}
-          {/each}
+      {#if layout === 'split'}
+        <div class="split">
+          {@render splitSide('old')}
+          {@render splitSide('new')}
         </div>
-      </section>
+      {:else}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll long lines -->
+        <section class="scroller" aria-label={label} tabindex="0">
+          <div class="lines">
+            {#each hunks as hunk, index (index)}
+              <div class="hunk">{hunk.header}</div>
+              {#each hunk.rows as row, rowIndex (rowIndex)}
+                <DiffLine {...row} tokens={tokens[index][rowIndex].value} />
+              {/each}
+            {/each}
+          </div>
+        </section>
+      {/if}
     {:else}
       <p class="note">{emptyMessage}</p>
     {/if}
@@ -192,6 +243,30 @@
     font-size: 12px;
     line-height: 17px;
     white-space: pre;
+  }
+
+  /* Two equal halves, old on the left. */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+
+    & .hunk {
+      /* Same height on both sides, even where the band has no text. */
+      box-sizing: border-box;
+      min-height: 21px;
+      /* Lines up with the code after the one-number gutter and the marker. */
+      padding-left: 72px;
+    }
+  }
+
+  .side.new {
+    border-left: 1px solid light-dark(#e2e8f0, #21262d);
+  }
+
+  /* No line on this side; one line high. */
+  .blank {
+    height: 17px;
+    background-color: light-dark(#f8fafc, #0f1115);
   }
 
   .note {
