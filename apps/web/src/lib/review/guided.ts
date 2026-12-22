@@ -14,7 +14,7 @@ import type { DiffHunk, DiffRow } from './patch.ts';
 
 /** Groups in their saved display order. */
 export function orderedGroups(groups: readonly ReviewGroup[]): ReviewGroup[] {
-  return [...groups].sort((a, b) => a.position - b.position || a.id - b.id);
+  return groups.toSorted((a, b) => a.position - b.position || a.id - b.id);
 }
 
 export type GroupStatus = 'reviewed' | 'current' | 'pending';

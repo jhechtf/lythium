@@ -5,6 +5,11 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  build: {
+    // Vite 8's `baseline-widely-available` default with Firefox raised from 114
+    // to 115, the first release with Array.prototype.toSorted.
+    target: ['chrome111', 'edge111', 'firefox115', 'safari16.4', 'ios16.4'],
+  },
   plugins: [
     tailwindcss(),
     // SvelteKit 3 reads its config here; svelte.config.js is no longer supported.

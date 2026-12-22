@@ -67,6 +67,12 @@ describe('group order', () => {
     expect(orderedGroups(groups).map((g) => g.id)).toEqual([2, 3, 1]);
   });
 
+  it('breaks position ties by id without reordering the input', () => {
+    const groups = [group(3, 0), group(1, 1), group(2, 0)];
+    expect(orderedGroups(groups).map((g) => g.id)).toEqual([2, 3, 1]);
+    expect(groups.map((g) => g.id)).toEqual([3, 1, 2]);
+  });
+
   it('starts at the first unreviewed group and moves to the next one', () => {
     const groups = [group(1, 0), group(2, 1), group(3, 2)];
     expect(firstGroupToReview(groups, [1])?.id).toBe(2);
