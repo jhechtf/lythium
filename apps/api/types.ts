@@ -706,3 +706,56 @@ export interface InboxGroupedResponse extends InboxResponseBase {
 }
 
 export type InboxResponse = InboxFlatResponse | InboxGroupedResponse;
+
+// ---------------------------------------------------------------------------
+// Review context (LYT-119): unchanged files at the PR head, read-only.
+// ---------------------------------------------------------------------------
+
+export type ContextEntryType = 'file' | 'dir' | 'symlink' | 'submodule';
+
+export interface ContextEntry {
+  name: string;
+  /** Full repository path. */
+  path: string;
+  type: ContextEntryType;
+  /** Bytes, for files only. */
+  size: number | null;
+}
+
+/** `GET …/context/tree?sha=&path=`: one folder at the head (`path` empty = root). */
+export interface ContextTreeResponse {
+  headSha: string;
+  path: string;
+  /** Folders first, then by name. */
+  entries: ContextEntry[];
+  /** GitHub lists at most 1000 entries; more may exist. */
+  truncated: boolean;
+}
+
+export type ContextUnsupportedReason =
+  'binary' | 'too_large' | 'symlink' | 'submodule' | 'directory';
+
+/** `GET …/context/file?sha=&path=`: one file at the head, as text when possible. */
+export type ContextFileResponse =
+  | {
+      headSha: string;
+      path: string;
+      kind: 'text';
+      content: string;
+      size: number;
+    }
+  | {
+      headSha: string;
+      path: string;
+      kind: 'unsupported';
+      reason: ContextUnsupportedReason;
+      size: number | null;
+    };
+
+export type ContextErrorCode =
+  | 'invalid_sha'
+  | 'invalid_path'
+  | 'stale_head'
+  | 'not_found'
+  | 'not_a_folder'
+  | 'head_unavailable';

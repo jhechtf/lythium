@@ -1,5 +1,12 @@
 <script lang="ts" module>
-  import type { DiffFile } from '@lythium/api/types';
+  import type { ContextEntry, DiffFile } from '@lythium/api/types';
+  import type { ContextApi } from '#lib/review/contextApi.ts';
+
+  /** Where unchanged files are read from: this PR at the head the diff shows. */
+  export type ContextSource = {
+    api: ContextApi;
+    headSha: string;
+  };
 
   /** The reviewer's own Viewed marks, at the head sha the diff shows. */
   export type ViewedMarks = {
@@ -16,6 +23,8 @@
     viewed?: ViewedMarks;
     /** Why Viewed marks are off, when they are. */
     viewedNotice?: string;
+    /** Without it, only changed files can be opened. */
+    contextFiles?: ContextSource;
   };
 </script>
 
@@ -24,17 +33,21 @@
   import { Debounced } from 'runed';
   import { tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import ContextFileCard from '#components/contextFileCard/contextFileCard.svelte';
+  import ContextTree from '#components/contextTree/contextTree.svelte';
   import DiffCard, {
     LARGE_DIFF_LINES,
   } from '#components/diffCard/diffCard.svelte';
   import ReviewFileTree from '#components/reviewFileTree/reviewFileTree.svelte';
+  import { ContextBrowser } from '#lib/review/contextBrowser.svelte.ts';
   import {
     buildFileTree,
     filesInTreeOrder,
     filterFiles,
   } from '#lib/review/fileTree.ts';
 
-  let { files, viewed, viewedNotice }: ReviewWorkspaceProps = $props();
+  let { files, viewed, viewedNotice, contextFiles }: ReviewWorkspaceProps =
+    $props();
 
   let query = $state('');
   // Filtering mounts and unmounts whole diffs, so wait for a pause in typing.
@@ -78,6 +91,39 @@
     }
   }
 
+  // Unchanged files (LYT-119): nothing is listed or read until asked, and a
+  // new PR or head starts over. They stay out of the counts, the Viewed marks
+  // and the cards below; a changed path always opens its diff.
+  const browser = $derived(
+    contextFiles
+      ? new ContextBrowser(contextFiles.api, contextFiles.headSha)
+      : null,
+  );
+  $effect(() => {
+    const current = browser;
+    return () => current?.dispose();
+  });
+  const changedPaths = $derived(new Set(files.map((f) => f.filename)));
+  const CONTEXT_ANCHOR = 'context-file';
+  let contextSection: HTMLElement | undefined = $state();
+
+  async function browseFolder(path: string) {
+    browser?.browse(path);
+    await tick();
+    contextSection?.scrollIntoView({ block: 'nearest' });
+  }
+
+  async function openContext(entry: ContextEntry) {
+    if (!browser) return;
+    if (changedPaths.has(entry.path)) return jumpTo(entry.path);
+    const opening = browser.openFile(entry);
+    await tick();
+    const card = document.getElementById(CONTEXT_ANCHOR);
+    card?.scrollIntoView({ block: 'start' });
+    card?.focus({ preventScroll: true });
+    await opening;
+  }
+
   async function jumpTo(path: string) {
     selected = path;
     toggled.set(path, true);
@@ -88,10 +134,26 @@
 
 <!-- Figma "Review layout" (node 21:482): file navigation and diff workspace. -->
 <div class="review">
-  <nav class="files" aria-label="Changed files">
+  <nav class="files" aria-label="Files">
     <div class="files-inner">
       <p class="label">Files</p>
-      <ReviewFileTree nodes={tree} {selected} onselect={jumpTo} />
+      <ReviewFileTree
+        nodes={tree}
+        {selected}
+        onselect={jumpTo}
+        onbrowse={browser ? browseFolder : undefined}
+      />
+      {#if browser}
+        <div bind:this={contextSection}>
+          <ContextTree
+            {browser}
+            changed={changedPaths}
+            {selected}
+            onchanged={jumpTo}
+            onopen={openContext}
+          />
+        </div>
+      {/if}
     </div>
   </nav>
 
@@ -109,6 +171,16 @@
         <p class="error" role="alert">{viewedError}</p>
       {/if}
     </header>
+
+    {#if browser?.open}
+      {@const open = browser.open}
+      <ContextFileCard
+        file={open}
+        id={CONTEXT_ANCHOR}
+        onclose={() => browser?.close()}
+        onretry={() => browser?.openFile({ path: open.path, type: 'file' })}
+      />
+    {/if}
 
     <label class="filter">
       <SearchIcon size={13} aria-hidden="true" />

@@ -212,6 +212,60 @@ describe('review page', () => {
     });
   });
 
+  it('reads unchanged files at the shown head only when asked, without writes', async () => {
+    // The file sidebar is hidden on phone-sized screens.
+    await page.viewport(1280, 800);
+    const guided = stubGuided();
+    const sha = 'd'.repeat(40);
+    const shown = stackItem(8, 'child.ts');
+    shown.pr.head = { ...shown.pr.head, sha };
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).startsWith('/pr/acme/web/8/context/tree')) {
+          return Response.json({
+            headSha: sha,
+            path: '',
+            entries: [
+              { name: 'child.ts', path: 'child.ts', type: 'file', size: 3 },
+              { name: 'README.md', path: 'README.md', type: 'file', size: 3 },
+            ],
+            truncated: false,
+          });
+        }
+        return guided(input, init);
+      },
+    );
+    vi.stubGlobal('fetch', fetch);
+    await render(
+      Page,
+      props(8, [stack[0], shown], { headSha: sha, viewedPaths: [] }),
+    );
+    await expect
+      .element(page.getByRole('button', { name: 'Browse repository root' }))
+      .toBeVisible();
+    const contextCalls = () =>
+      fetch.mock.calls.filter(([u]) => String(u).includes('/context/'));
+    expect(contextCalls()).toHaveLength(0);
+
+    await page.getByRole('button', { name: 'Browse repository root' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'README.md' }))
+      .toBeVisible();
+    expect(contextCalls().map(([u]) => String(u))).toEqual([
+      `/pr/acme/web/8/context/tree?sha=${sha}&path=`,
+    ]);
+    await expect
+      .element(page.getByRole('button', { name: 'child.ts Changed' }))
+      .toBeVisible();
+    // Context files don't count as changed.
+    expect(document.querySelector('.stats')?.textContent).toMatch(
+      /^\s*1\s+file\s+changed/,
+    );
+    expect(
+      fetch.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET'),
+    ).toBe(true);
+  });
+
   it("loads the PR's groups and shows progress and Finish Review in the top bar", async () => {
     const fetch = stubGuided([
       {

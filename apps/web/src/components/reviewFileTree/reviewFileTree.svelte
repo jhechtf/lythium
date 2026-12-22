@@ -6,14 +6,22 @@
     /** Path of the highlighted file. */
     selected?: string | null;
     onselect?: (path: string) => void;
+    /** With it, each folder gets a button to browse its unchanged files too. */
+    onbrowse?: (folderPath: string) => void;
   };
 </script>
 
 <script lang="ts">
+  import { FolderSearchIcon } from 'lucide-svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import TreeItem from '#components/treeItem/treeItem.svelte';
 
-  let { nodes, selected = null, onselect }: ReviewFileTreeProps = $props();
+  let {
+    nodes,
+    selected = null,
+    onselect,
+    onbrowse,
+  }: ReviewFileTreeProps = $props();
 
   const collapsed = new SvelteSet<string>();
 
@@ -27,13 +35,26 @@
     {#each items as node (`${node.type}:${node.path}`)}
       <li>
         {#if node.type === 'folder'}
-          <TreeItem
-            type="folder"
-            name={node.name}
-            {depth}
-            expanded={!collapsed.has(node.path)}
-            onclick={() => toggle(node.path)}
-          />
+          <div class="folder-row">
+            <TreeItem
+              type="folder"
+              name={node.name}
+              {depth}
+              expanded={!collapsed.has(node.path)}
+              onclick={() => toggle(node.path)}
+            />
+            {#if onbrowse}
+              <button
+                type="button"
+                class="custom browse"
+                aria-label="Browse all files in {node.path}"
+                title="Browse all files in {node.path}"
+                onclick={() => onbrowse(node.path)}
+              >
+                <FolderSearchIcon size={14} aria-hidden="true" />
+              </button>
+            {/if}
+          </div>
           {#if !collapsed.has(node.path)}
             {@render list(node.children, depth + 1)}
           {/if}
@@ -54,6 +75,38 @@
 {@render list(nodes, 0)}
 
 <style>
+  .folder-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+
+    & :global(.tree-item) {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+  }
+
+  .browse {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 4px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: light-dark(#94a3b8, #8b949e);
+    cursor: pointer;
+
+    &:hover {
+      background-color: light-dark(#f1f5f9, #1c2128);
+      color: light-dark(#0f172a, #c9d1d9);
+    }
+
+    &:focus-visible {
+      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline-offset: -2px;
+    }
+  }
+
   ul {
     display: flex;
     flex-direction: column;
