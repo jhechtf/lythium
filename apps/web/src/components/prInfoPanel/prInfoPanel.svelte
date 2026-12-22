@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import Skeleton from '#components/skeleton/skeleton.svelte';
   import {
     CHECK_STATES,
     CI_STATES,
@@ -34,6 +35,14 @@
   <span class="status"><span class={['dot', tone]}></span>{text}</span>
 {/snippet}
 
+<!-- A name and its status, while they load. -->
+{#snippet loadingRow(name: string)}
+  <li class="row">
+    <Skeleton class={['h-3', name]} />
+    <Skeleton class="h-3 w-20" />
+  </li>
+{/snippet}
+
 <!-- Figma "03 · PR info — collapsible" (node 85:3325). -->
 <aside class={['panel', { open }]} aria-label="PR info">
   <button
@@ -49,7 +58,34 @@
 
   {#if open}
     {#await details}
-      <section><p>Loading PR info…</p></section>
+      <p class="sr-only" role="status">Loading PR info…</p>
+      <section class="loading" aria-hidden="true">
+        <div class="heading">
+          <h2>PR summary</h2>
+          <Skeleton class="h-5 w-14 rounded-full" />
+        </div>
+        <Skeleton class="h-3 w-3/4" />
+      </section>
+      <section class="loading" aria-hidden="true">
+        <h2>Merge</h2>
+        <Skeleton class="h-3 w-28" />
+      </section>
+      <section class="loading" aria-hidden="true">
+        <h2>Reviewers</h2>
+        <ul>
+          {@render loadingRow('w-20')}
+          {@render loadingRow('w-24')}
+        </ul>
+      </section>
+      <section class="loading" aria-hidden="true">
+        <h2>Details</h2>
+        <dl>
+          {#each [['Author', 'w-16'], ['Labels', 'w-24'], ['Latest commit', 'w-14']] as [label, width] (label)}
+            <dt>{label}</dt>
+            <dd><Skeleton class={['ml-auto h-3', width]} /></dd>
+          {/each}
+        </dl>
+      </section>
     {:then pr}
       {#if pr}
         <section>
@@ -119,7 +155,15 @@
     <section>
       <h2>Checks</h2>
       {#await checks}
-        <p>Loading checks…</p>
+        <p class="sr-only" role="status">Loading checks…</p>
+        <div class="loading" aria-hidden="true">
+          <Skeleton class="h-4 w-24" />
+          <ul>
+            {@render loadingRow('w-28')}
+            {@render loadingRow('w-20')}
+            {@render loadingRow('w-24')}
+          </ul>
+        </div>
       {:then ci}
         {#if ci}
           <p class="overall">
@@ -214,6 +258,12 @@
     min-width: 0;
     color: var(--text);
     overflow-wrap: anywhere;
+  }
+
+  .loading {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .overall {

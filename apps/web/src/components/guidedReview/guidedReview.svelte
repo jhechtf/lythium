@@ -22,6 +22,7 @@
   import GroupFileCard from '#components/groupFileCard/groupFileCard.svelte';
   import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
   import SidebarItem from '#components/sidebarItem/sidebarItem.svelte';
+  import Skeleton from '#components/skeleton/skeleton.svelte';
   import {
     firstGroupToReview,
     groupEntries,
@@ -37,6 +38,8 @@
   let view = $state<'groups' | 'files'>('groups');
   let picked = $state<number | typeof UNASSIGNED | null>(null);
   let groupsAlertClosed = $state(false);
+  /** Retrying failed groups keeps the file tree on screen meanwhile. */
+  let retryingGroups = $state(false);
   let main: HTMLElement | undefined = $state();
 
   const data = $derived(
@@ -132,8 +135,36 @@
   {/if}
 {/snippet}
 
-{#if review.groups.state === 'loading'}
-  <div class="loading" role="status">Loading review groups…</div>
+{#if review.groups.state === 'loading' && !retryingGroups}
+  <!-- Placeholder in the shape of the group sidebar and the open group. -->
+  <div class="guided">
+    <p class="sr-only" role="status">Loading review groups…</p>
+    <div class="sidebar" aria-hidden="true">
+      <div class="sidebar-inner">
+        <p class="label">Review groups</p>
+        <div class="items loading-items">
+          {#each ['w-3/4', 'w-1/2', 'w-2/3'] as width (width)}
+            <div class="loading-item">
+              <Skeleton class={['h-4', width]} />
+              <Skeleton class="h-4 w-5" />
+            </div>
+          {/each}
+        </div>
+      </div>
+    </div>
+    <div class="main" aria-hidden="true">
+      <div class="heading">
+        <Skeleton class="h-4 w-48" />
+        <Skeleton class="h-8 w-80 max-w-full" />
+        <Skeleton class="h-4 w-96 max-w-full" />
+      </div>
+      <div class="cards">
+        {#each [1, 2] as card (card)}
+          <Skeleton class="h-40 w-full rounded-xl" />
+        {/each}
+      </div>
+    </div>
+  </div>
 {:else if groups.length > 0 && view === 'groups'}
   <!-- Figma "main-split-layout" (node 13:4): group sidebar and the open group. -->
   <div class="guided">
@@ -229,7 +260,11 @@
   </div>
 {:else}
   <div class="fallback">
-    {#if review.groups.state === 'error' && !groupsAlertClosed}
+    {#if retryingGroups}
+      <div class="fallback-notice">
+        <p class="retrying" role="status">Loading review groups…</p>
+      </div>
+    {:else if review.groups.state === 'error' && !groupsAlertClosed}
       <div class="fallback-notice">
         <Alert
           variant="warning"
@@ -239,9 +274,14 @@
         >
           Review groups couldn't be loaded: {review.groups.error.message}. Showing
           all files instead.
-          {@render retry('Try again', () => {
+          {@render retry('Try again', async () => {
             groupsAlertClosed = false;
-            return review.loadGroups();
+            retryingGroups = true;
+            try {
+              await review.loadGroups();
+            } finally {
+              retryingGroups = false;
+            }
           })}
         </Alert>
       </div>
@@ -265,9 +305,19 @@
 <style>
   @reference "#app.css";
 
-  .loading {
-    flex: 1 1 0;
-    padding: --spacing(6);
+  .loading-items {
+    gap: --spacing(3);
+  }
+
+  .loading-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: --spacing(3);
+    padding: --spacing(2) 15px;
+  }
+
+  .retrying {
     color: var(--color-muted-token);
     font-size: var(--text-sm);
   }

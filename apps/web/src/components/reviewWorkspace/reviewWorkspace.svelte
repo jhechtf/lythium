@@ -54,7 +54,6 @@
     { value: 'unified', label: 'Unified' },
     { value: 'split', label: 'Side-by-side' },
   ];
-  const uid = $props.id();
   // Only files the reviewer opened or closed; the rest use the default. Kept
   // here, not in the cards, so filtering doesn't lose it.
   const toggled = new SvelteMap<string, boolean>();
