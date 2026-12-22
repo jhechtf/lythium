@@ -38,6 +38,43 @@ describe('DiffCard', () => {
     ]);
   });
 
+  it('highlights code after first showing it as plain text', async () => {
+    await render(DiffCard, { file: file() });
+    const coordinates = () =>
+      rows().map((row) => [
+        row.dataset.type,
+        row.querySelector('.old')?.textContent,
+        row.querySelector('.new')?.textContent,
+        row.querySelector('.code')?.textContent,
+      ]);
+    const before = coordinates();
+    expect(document.querySelectorAll('.token')).toHaveLength(0);
+
+    await expect
+      .poll(() => document.querySelectorAll('.token').length, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(0);
+    // Highlighting changes neither the rows, their numbers nor their text.
+    expect(coordinates()).toEqual(before);
+  });
+
+  it('leaves files without a grammar as plain text', async () => {
+    await render(DiffCard, { file: file({ filename: 'notes.unknownext' }) });
+    // A known file in the same page proves the highlighter has had time to run.
+    await render(DiffCard, { file: file() });
+    await expect
+      .poll(() => document.querySelectorAll('.token').length, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(0);
+    const plain = rows().slice(0, 3);
+    expect(plain.every((row) => !row.querySelector('.token'))).toBe(true);
+    expect(plain.map((row) => row.querySelector('.code')?.textContent)).toEqual(
+      ['keep', 'before', 'after'],
+    );
+  });
+
   it('collapses and reopens from the header', async () => {
     await render(DiffCard, { file: file() });
     const header = page.getByText('admin.ts');

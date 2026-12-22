@@ -109,3 +109,28 @@ const samples = {
     })}
   {/snippet}
 </Story>
+
+<!--
+  Syntax tokens as the highlighter hands them over: colors already checked
+  for 4.5:1 on the row, so the comment falls back to the row's text color.
+-->
+<Story name="Highlighted">
+  {#snippet template()}
+    {#each ['light', 'dark'] as const as scheme (scheme)}
+      {@render themed(scheme, {
+        ...samples.added,
+        tokens: [
+          { content: '  ', light: '#24292e', dark: '#e1e4e8' },
+          { content: 'if', light: '#d73a49', dark: '#f97583' },
+          { content: ' (!', light: '#24292e', dark: '#e1e4e8' },
+          { content: 'requirePermission', light: '#6f42c1', dark: '#b392f0' },
+          { content: '(req, Permission.', light: '#24292e', dark: '#e1e4e8' },
+          { content: 'VIEW_METRICS', light: '#005cc5', dark: '#79b8ff' },
+          { content: ')) { ', light: '#24292e', dark: '#e1e4e8' },
+          { content: '// allowed', light: '#137333', dark: '#3fb950', italic: true },
+        ],
+        code: '  if (!requirePermission(req, Permission.VIEW_METRICS)) { // allowed',
+      })}
+    {/each}
+  {/snippet}
+</Story>
