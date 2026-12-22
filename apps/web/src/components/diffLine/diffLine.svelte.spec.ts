@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { rowPalette } from '#lib/highlight/palette.ts';
 import DiffLine from './diffLine.svelte';
 
 type Scheme = 'light' | 'dark';
@@ -31,6 +32,10 @@ function parts(root: HTMLElement) {
     code: q('.code'),
   };
 }
+
+/** `#rrggbb` as the `rgb(r, g, b)` that computed styles report. */
+const rgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 
 const sample = {
   added: '  if (!requirePermission(req, Permission.VIEW_METRICS)) {',
@@ -219,6 +224,62 @@ describe('DiffLine', () => {
     expect(g.borderTopWidth).toBe('1px');
     expect(g.borderTopColor).toBe(border);
     expect(g.boxSizing).toBe('border-box');
+  });
+
+  it('renders tokens as escaped text in their colors', async () => {
+    const tokens = [
+      { content: '  <b>', light: '#000080', dark: '#ffd700' },
+      { content: 'x', light: '#800000', dark: '#87ceeb', italic: true },
+      { content: '</b>', light: '#000080', dark: '#ffd700', bold: true },
+    ];
+    const { root } = await renderIn('light', {
+      type: 'added',
+      code: '  <b>x</b>',
+      tokens,
+    });
+    const { code } = parts(root);
+    const spans = [...code.querySelectorAll<HTMLElement>('.token')];
+
+    expect(code.textContent).toBe('  <b>x</b>');
+    expect(code.querySelector('b')).toBeNull();
+    expect(spans.map((s) => getComputedStyle(s).color)).toEqual([
+      'rgb(0, 0, 128)',
+      'rgb(128, 0, 0)',
+      'rgb(0, 0, 128)',
+    ]);
+    expect(getComputedStyle(spans[1]).fontStyle).toBe('italic');
+    expect(Number(getComputedStyle(spans[2]).fontWeight)).toBeGreaterThan(400);
+
+    (root.parentElement as HTMLElement).style.colorScheme = 'dark';
+    expect(getComputedStyle(spans[0]).color).toBe('rgb(255, 215, 0)');
+  });
+
+  it('keeps the row height and numbers when tokens arrive', async () => {
+    const { root, rerender } = await renderIn('light', {
+      type: 'removed',
+      oldNumber: 18,
+      code: sample.removed,
+    });
+    const height = root.getBoundingClientRect().height;
+
+    await rerender({
+      tokens: [{ content: sample.removed, light: '#000000', dark: '#ffffff' }],
+    });
+    expect(parts(root).code.querySelectorAll('.token')).toHaveLength(1);
+    expect(root.getBoundingClientRect().height).toBe(height);
+    expect(parts(root).oldNumber.textContent).toBe('18');
+    expect(parts(root).newNumber.textContent).toBe('');
+  });
+
+  it.each(
+    (['added', 'removed', 'context'] as const).flatMap((type) =>
+      (['light', 'dark'] as const).map((scheme) => [type, scheme] as const),
+    ),
+  )('matches rowPalette for %s/%s', async (type, scheme) => {
+    const { root } = await renderIn(scheme, { type, code: sample[type] });
+    const { bg, fg } = rowPalette[type][scheme];
+    expect(getComputedStyle(root).backgroundColor).toBe(rgb(bg));
+    expect(getComputedStyle(parts(root).code).color).toBe(rgb(fg));
   });
 
   it('merges a custom class', async () => {

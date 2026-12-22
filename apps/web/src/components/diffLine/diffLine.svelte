@@ -2,6 +2,7 @@
 // Geist Mono Regular (Latin subsets ship per unicode-range, loaded on demand).
 import '@fontsource/geist-mono/400.css';
 import type { ClassValue } from 'svelte/elements';
+import type { DiffToken } from '#lib/highlight/tokens.ts';
 
 export type DiffLineType = 'added' | 'removed' | 'context';
 
@@ -14,6 +15,11 @@ export type DiffLineProps = {
 	newNumber?: number | null;
 	/** Source text for the line, rendered as plain text with whitespace preserved. */
 	code: string;
+	/**
+	 * Syntax-highlighted runs of `code`. When given, they are shown instead of
+	 * `code`; their text is still rendered as text, never as HTML.
+	 */
+	tokens?: DiffToken[] | null;
 	class?: ClassValue;
 };
 
@@ -30,6 +36,7 @@ const markers: Record<DiffLineType, string> = {
     oldNumber = null,
     newNumber = null,
     code,
+    tokens = null,
     class: className,
   }: DiffLineProps = $props();
 </script>
@@ -45,12 +52,14 @@ const markers: Record<DiffLineType, string> = {
     <span class="number new">{newNumber ?? ''}</span>
   </div>
   <span class="marker">{markers[type]}</span>
-  <div class="code">{code}</div>
+  <!-- One line, so no template whitespace lands inside the `pre` cell. -->
+  <div class="code">{#if tokens}{#each tokens as token, index (index)}<span class="token" class:italic={token.italic} class:bold={token.bold} class:underline={token.underline} style:--token-light={token.light} style:--token-dark={token.dark}>{token.content}</span>{/each}{:else}{code}{/if}</div>
 </div>
 
 <style>
   @reference "#app.css";
 
+  /* Keep the row colors in step with `rowPalette` in #lib/highlight/palette.ts. */
   .diff-line {
     --diff-line-bg: light-dark(#ffffff, #161b22);
     --diff-line-fg: light-dark(#24292f, #c9d1d9);
@@ -129,5 +138,22 @@ const markers: Record<DiffLineType, string> = {
     font-size: 13px;
     line-height: 17px;
     white-space: pre;
+  }
+
+  /* Token colors are checked for 4.5:1 against this row before they get here. */
+  .token {
+    color: light-dark(var(--token-light), var(--token-dark));
+
+    &.italic {
+      font-style: italic;
+    }
+
+    &.bold {
+      font-weight: var(--font-weight-bold);
+    }
+
+    &.underline {
+      text-decoration: underline;
+    }
   }
 </style>
