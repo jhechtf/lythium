@@ -205,6 +205,106 @@ describe('ReviewWorkspace', () => {
     });
   });
 
+  describe('compacted folders', () => {
+    const nested = [
+      file('src/lib/components/componentA/componentA.svelte'),
+      file('src/lib/server/something-for-componentA.remote.ts'),
+      {
+        ...file('src/lib/server/renamed.ts'),
+        status: 'renamed' as const,
+        previous_filename: 'src/lib/server/legacy.ts',
+      },
+      file('README.md'),
+    ];
+    const input = () => page.getByPlaceholder('Filter files...');
+
+    it('lists cards in tree order with full paths', async () => {
+      await render(ReviewWorkspace, { files: nested });
+      await expect.element(treeItem('src/lib')).toBeVisible();
+      expect(
+        [...document.querySelectorAll('details')].map((d) => d.id),
+      ).toEqual([
+        'file-src/lib/components/componentA/componentA.svelte',
+        'file-src/lib/server/renamed.ts',
+        'file-src/lib/server/something-for-componentA.remote.ts',
+        'file-README.md',
+      ]);
+    });
+
+    it('keeps diff cards when a folder is collapsed in the tree', async () => {
+      await render(ReviewWorkspace, { files: nested });
+      await treeItem('src/lib').click();
+      await expect.element(treeItem('server')).not.toBeInTheDocument();
+      expect(document.querySelectorAll('details')).toHaveLength(4);
+    });
+
+    it('keeps rows and collapsed folders through filter and clear', async () => {
+      await render(ReviewWorkspace, { files: nested });
+      await treeItem('components/componentA').click();
+      await expect
+        .element(treeItem('componentA.svelte'))
+        .not.toBeInTheDocument();
+
+      await input().fill('remote');
+      await expect
+        .element(page.getByText('Showing 1 of 4 changed files.'))
+        .toBeVisible();
+      // The remaining rows aren't merged into `src/lib/server`.
+      await expect.element(treeItem('src/lib')).toBeVisible();
+      await expect.element(treeItem('server')).toBeVisible();
+      await expect
+        .element(treeItem('components/componentA'))
+        .not.toBeInTheDocument();
+
+      await input().fill('componentA.svelte');
+      await expect.element(treeItem('components/componentA')).toBeVisible();
+      await expect
+        .element(treeItem('componentA.svelte'))
+        .not.toBeInTheDocument();
+
+      await input().fill('');
+      await expect
+        .element(page.getByText('Showing 4 of 4 changed files.'))
+        .toBeVisible();
+      await expect
+        .element(treeItem('componentA.svelte'))
+        .not.toBeInTheDocument();
+      await expect
+        .element(treeItem('something-for-componentA.remote.ts'))
+        .toBeVisible();
+    });
+
+    it('finds a renamed file by its previous name', async () => {
+      await render(ReviewWorkspace, { files: nested });
+      await input().fill('legacy');
+      await expect
+        .element(page.getByText('Showing 1 of 4 changed files.'))
+        .toBeVisible();
+      await expect.element(treeItem('renamed.ts')).toBeVisible();
+      expect(card('src/lib/server/renamed.ts')).not.toBeNull();
+    });
+
+    it('selects a nested file and keeps its Viewed mark through filtering', async () => {
+      const save = vi.fn(async () => {});
+      const path = 'src/lib/server/something-for-componentA.remote.ts';
+      await render(ReviewWorkspace, {
+        files: nested,
+        viewed: { paths: [], save },
+      });
+      await treeItem('something-for-componentA.remote.ts').click();
+      await expect
+        .element(treeItem('something-for-componentA.remote.ts'))
+        .toHaveAttribute('aria-current', 'true');
+      await viewedBox(path).click();
+      expect(save).toHaveBeenCalledWith(path, true);
+      await input().fill('README');
+      await expect.poll(() => card(path)).toBeNull();
+      await input().fill('');
+      await expect.element(viewedBox(path)).toBeChecked();
+      expect(card(path)?.open).toBe(false);
+    });
+  });
+
   it('says so when the PR has no files', async () => {
     await render(ReviewWorkspace, { files: [] });
     await expect

@@ -32,6 +32,7 @@
     buildFileTree,
     filesInTreeOrder,
     filterFiles,
+    pruneFileTree,
   } from '#lib/review/fileTree.ts';
 
   let { files, viewed, viewedNotice }: ReviewWorkspaceProps = $props();
@@ -55,7 +56,12 @@
   const saving = new SvelteSet<string>();
   let viewedError = $state('');
 
-  const tree = $derived(buildFileTree(filterFiles(files, filter.current)));
+  // Filter the full tree instead of rebuilding it, so folder rows (and whether
+  // they're collapsed) stay the same while the reviewer types.
+  const fullTree = $derived(buildFileTree(files));
+  const tree = $derived(
+    pruneFileTree(fullTree, filterFiles(files, filter.current)),
+  );
   const visible = $derived(filesInTreeOrder(tree));
 
   const anchor = (path: string) => `file-${path}`;
