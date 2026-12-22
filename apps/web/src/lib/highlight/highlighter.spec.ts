@@ -86,6 +86,17 @@ describe('createDiffHighlighter', () => {
     );
   });
 
+  it('leaves a row plain when its tokens would change its text', async () => {
+    // The first row ends in '\r'; joined with '\n' that becomes a CRLF,
+    // which Shiki drops.
+    const hunks = parsePatch('@@ -0,0 +1,2 @@\n+a\r\r\n+b');
+    const [rows] = (await highlighter.highlight('a.ts', hunks)) ?? [];
+
+    expect(hunks[0].rows.map((row) => row.code)).toEqual(['a\r', 'b']);
+    expect(rows?.[0]).toBeUndefined();
+    expect(text(rows?.[1])).toBe('b');
+  });
+
   it('leaves unknown file types plain', async () => {
     const hunks = parsePatch('@@ -1 +1 @@\n-a\n+b');
     expect(await highlighter.highlight('notes.unknownext', hunks)).toBeNull();
@@ -101,6 +112,7 @@ describe('createDiffHighlighter', () => {
 
     expect(lightColorOf(rows?.[0], 'old comment')).toBe(NAVY);
     expect(lightColorOf(rows?.[1], 'still old')).toBe(NAVY);
+    expect(rows?.[2]?.some((t) => t.content.includes('added'))).toBe(true);
     expect(lightColorOf(rows?.[2], 'added')).not.toBe(NAVY);
   });
 
@@ -126,6 +138,7 @@ describe('createDiffHighlighter', () => {
     expect(rows).toHaveLength(4);
     rows?.forEach((tokens, i) => {
       const type = hunks[0].rows[i].type;
+      expect(tokens).toBeDefined();
       for (const token of tokens ?? []) {
         for (const scheme of ['light', 'dark'] as const) {
           expect(

@@ -195,10 +195,14 @@ export async function createDiffHighlighter(
 
   const toDiffTokens = (
     line: ThemedTokenWithVariants[] | undefined,
-    type: DiffRow['type'],
+    row: DiffRow,
   ): DiffToken[] | undefined => {
-    if (!line) return undefined;
-    const colors = rowPalette[type];
+    // Joining rows with '\n' turns a row ending in '\r' into a CRLF, which
+    // Shiki drops. Any row whose tokens don't spell its text stays plain.
+    if (!line || line.map((token) => token.content).join('') !== row.code) {
+      return undefined;
+    }
+    const colors = rowPalette[row.type];
     const pick = (token: ThemedTokenWithVariants, scheme: ColorScheme) =>
       readableColor(token.variants[scheme]?.color, colors[scheme]);
     return line.map((token) => ({
@@ -234,10 +238,10 @@ export async function createDiffHighlighter(
     let newIndex = 0;
     return rows.map((row) => {
       if (row.type === 'removed') {
-        return toDiffTokens(oldTokens[oldIndex++], row.type);
+        return toDiffTokens(oldTokens[oldIndex++], row);
       }
       if (row.type === 'context') oldIndex++;
-      return toDiffTokens(newTokens[newIndex++], row.type);
+      return toDiffTokens(newTokens[newIndex++], row);
     });
   };
 
