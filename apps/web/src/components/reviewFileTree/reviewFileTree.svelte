@@ -76,6 +76,8 @@
 {@render list(nodes, 0)}
 
 <style>
+  @reference "#app.css";
+
   .folder-row {
     display: flex;
     align-items: center;
@@ -90,20 +92,20 @@
   .browse {
     display: inline-flex;
     flex-shrink: 0;
-    padding: 4px;
+    padding: --spacing(1);
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: none;
-    color: light-dark(#94a3b8, #8b949e);
+    color: var(--color-subtle-token);
     cursor: pointer;
 
     &:hover {
-      background-color: light-dark(#f1f5f9, #1c2128);
-      color: light-dark(#0f172a, #c9d1d9);
+      background-color: light-dark(var(--color-slate-100), #1c2128);
+      color: var(--color-on-card-token);
     }
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
     }
   }
