@@ -36,6 +36,8 @@ DELETE /repos/:source/:owner/:repo/pr/:pr_number/review-comments/:id          # 
 POST /repos/:source/:owner/:repo/pr/:pr_number/merge   # merge one PR (pr-merge.ts)
 POST /repos/:owner/:repo/pr/:pr_number/merge           # same, source-less = GitHub
 GET /inbox                                           # PRs awaiting my review + my open PRs (inbox.ts)
+GET /repos/:source/:owner/:repo/pr/:pr_number/context/tree?sha=&path=  # a folder at the head, for context (pr-context.ts)
+GET /repos/:source/:owner/:repo/pr/:pr_number/context/file?sha=&path=  # an unchanged file at the head, read-only
 
 # Guided review (review-groups.ts; needs DATABASE_URL, else 503)
 GET    /repos/:source/:owner/:repo/pr/:pr_number/groups            # groups + unassigned files
@@ -154,6 +156,15 @@ Migrations: `pnpm --filter @lythium/db generate` after a schema change, `DB_URL=
 # Types contract
 
 `types.ts` (`GitHubRef`, `DiffFile`, `StackPR`, `StackDiff`, `StackItem`, `StackDiffResponse`, and the guided-review request/response types such as `ReviewGroup`, `ReviewGroupsResponse` `ReviewProgressResponse` and `GenerateGroupsResponse`, and the review comment types such as `ReviewThread`, `ReviewComment` and `ReviewCommentsResponse`) is imported by the web app as `@lythium/api/types` (see `package.json` `exports`). Any change to these shapes is a breaking change for `apps/web` — update both sides together.
+
+# Review context (LYT-119)
+
+Unchanged files a reviewer opens to read code the diff refers to (`pr-context.ts`). Caller token only; no database; read-only.
+
+- **Repository and commit come from GitHub**: every request reads `GET /pulls/{n}` with the caller's token and reads contents from `head.repo` (the fork, for fork PRs) at `head.sha`, never a branch. The request never chooses the repo or ref. `sha` is the head the page shows (40 hex, else 400 `invalid_sha`); when the PR has moved on the answer is **409** `stale_head` with `headSha`, before any contents read. A PR without a head repository (deleted fork) is 404 `head_unavailable`.
+- **Paths**: `path` is a full repository path; empty is the root (folders only). Empty, `.` or `..` segments, a leading/trailing `/`, control characters or more than 4096 characters → 400 `invalid_path` without a GitHub call. Each segment is encoded on its own.
+- **Folders**: GitHub's contents API, folders first then by name; only direct children with valid paths, deduplicated. GitHub lists at most 1000 entries (`truncated: true` at that count). A missing folder is 404 `not_found`, a file 400 `not_a_folder`.
+- **Files** come back as UTF-8 text up to `MAX_CONTEXT_FILE_BYTES` (512 KB), else `kind: 'unsupported'` with `reason`: `too_large` (also GitHub's `encoding: none` over 1 MB), `binary` (NUL bytes or invalid UTF-8), `symlink` (also when GitHub followed a link and answered with another path), `submodule`, `directory`. Missing → 404 `not_found`; other upstream failures go through `upstreamError` (a fork the token can't read is GitHub's 403/404).
 
 # Review inbox (LYT-59)
 

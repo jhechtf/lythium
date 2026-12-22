@@ -5,6 +5,7 @@
   import GuidedReview from '#components/guidedReview/guidedReview.svelte';
   import PrInfoPanel from '#components/prInfoPanel/prInfoPanel.svelte';
   import ProgressIndicator from '#components/progressIndicator/progressIndicator.svelte';
+  import { contextBase, createContextApi } from '#lib/review/contextApi.ts';
   import { diffTotals } from '#lib/review/fileTree.ts';
   import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
   import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
@@ -48,6 +49,16 @@
     );
     if (!res.ok) throw new Error(`Saving the viewed mark failed (${res.status})`);
   }
+
+  // Unchanged files for context, read at the head the diff shows.
+  const contextFiles = $derived(
+    item
+      ? {
+          api: createContextApi(contextBase(data.owner, data.repo, data.number)),
+          headSha: item.pr.head.sha,
+        }
+      : undefined,
+  );
 
   // Guided review for this PR at the head the diff was read at; a new PR or
   // head starts over.
@@ -135,7 +146,13 @@
   <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
   {#key data.number}
     <div class="layout">
-      <GuidedReview {files} {review} {viewed} {viewedNotice} />
+      <GuidedReview
+        {files}
+        {review}
+        {viewed}
+        {viewedNotice}
+        {contextFiles}
+      />
       <PrInfoPanel details={data.details} checks={data.checks} />
     </div>
   {/key}

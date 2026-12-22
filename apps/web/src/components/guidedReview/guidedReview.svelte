@@ -10,6 +10,8 @@
     /** Viewed marks for the all-files view; see ReviewWorkspace. */
     viewed?: ReviewWorkspaceProps['viewed'];
     viewedNotice?: ReviewWorkspaceProps['viewedNotice'];
+    /** Unchanged files for the all-files view; see ReviewWorkspace. */
+    contextFiles?: ReviewWorkspaceProps['contextFiles'];
   };
 
   const UNASSIGNED = 'unassigned';
@@ -32,7 +34,8 @@
     unassignedEntries,
   } from '#lib/review/guided.ts';
 
-  let { files, review, viewed, viewedNotice }: GuidedReviewProps = $props();
+  let { files, review, viewed, viewedNotice, contextFiles }: GuidedReviewProps =
+    $props();
 
   /** `files` shows the file-tree view even when the PR has groups. */
   let view = $state<'groups' | 'files'>('groups');
@@ -298,7 +301,7 @@
         </button>
       </div>
     {/if}
-    <ReviewWorkspace {files} {viewed} {viewedNotice} />
+    <ReviewWorkspace {files} {viewed} {viewedNotice} {contextFiles} />
   </div>
 {/if}
 

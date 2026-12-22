@@ -13,6 +13,7 @@ import {
 } from './github.ts';
 import { inboxRoutes } from './inbox.ts';
 import { reviewCommentRoutes } from './pr-comments.ts';
+import { contextRoutes } from './pr-context.ts';
 import {
   buildPRDetails,
   type GithubCheckRun,
@@ -334,6 +335,7 @@ export const app = new Hono()
   .route('/repos/:owner/:repo/pr/:pr_number', mergeRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewGenerateRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewGroupRoutes)
-  .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewProgressRoutes);
+  .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewProgressRoutes)
+  .route('/repos/:source/:owner/:repo/pr/:pr_number', contextRoutes);
 
 export type AppType = typeof app;

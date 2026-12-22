@@ -84,6 +84,9 @@ async function call<T>(
   };
 }
 
+/** One JSON call to the page's own endpoints; never throws. */
+export { call as apiCall };
+
 export function createGuidedApi(
   base: string,
   fetch: Fetch = (...a) => globalThis.fetch(...a),

@@ -86,7 +86,7 @@ describe('ReviewWorkspace', () => {
     const mountedItem = (name: string) =>
       page.getByRole('button', { name, exact: true, includeHidden: true });
     const sidebar = () =>
-      document.querySelector('nav[aria-label="Changed files"]') as HTMLElement;
+      document.querySelector('nav[aria-label="Files"]') as HTMLElement;
     const workspace = () =>
       document.querySelector('section.workspace') as HTMLElement;
 

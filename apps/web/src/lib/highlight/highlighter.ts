@@ -221,14 +221,18 @@ export async function createDiffHighlighter(
     lang: string,
     oldSide: Side,
     newSide: Side,
+    readsOld: boolean,
   ): HunkTokens => {
     // Removed rows read as the old file, added rows as the new one; context
-    // rows are in both and take their tokens from the new side.
-    const oldTokens = tokenizeSide(
-      rows.filter((row) => row.type !== 'added').map((row) => row.code),
-      lang,
-      oldSide,
-    );
+    // rows are in both and take their tokens from the new side, so a hunk
+    // without removed rows never needs the old side.
+    const oldTokens = readsOld
+      ? tokenizeSide(
+          rows.filter((row) => row.type !== 'added').map((row) => row.code),
+          lang,
+          oldSide,
+        )
+      : [];
     const newTokens = tokenizeSide(
       rows.filter((row) => row.type !== 'removed').map((row) => row.code),
       lang,
@@ -256,12 +260,13 @@ export async function createDiffHighlighter(
         const context = hunkContext(hunk.header);
         const oldSide: Side = { state: undefined, context };
         const newSide: Side = { state: undefined, context };
+        const readsOld = hunk.rows.some((row) => row.type === 'removed');
         const tokens: HunkTokens = [];
         for (let first = 0; first < hunk.rows.length; first += WINDOW_ROWS) {
           const rows = hunk.rows.slice(first, first + WINDOW_ROWS);
           let window: HunkTokens;
           try {
-            window = highlightRows(rows, lang, oldSide, newSide);
+            window = highlightRows(rows, lang, oldSide, newSide, readsOld);
           } catch {
             // Leave these rows plain and start the rest of the hunk afresh.
             window = rows.map(() => undefined);
