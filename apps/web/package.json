@@ -61,7 +61,8 @@
     "cva": "^0.0.0",
     "lucide-svelte": "^1.0.1",
     "octokit": "^5.0.7",
-    "runed": "^0.38.0"
+    "runed": "^0.38.0",
+    "shiki": "^4.7.0"
   },
   "imports": {
     "#app.css": "./src/app.css",
