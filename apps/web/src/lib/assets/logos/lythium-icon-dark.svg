@@ -1,0 +1,15 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>Lythium</title>
+<g id="lythium-icon">
+<g id="Color=dark" clip-path="url(#clip0_65_3760)">
+<path id="Vector" d="M8.31995 3.84V3.85237M14.7199 19.2L14.7111 19.1912M8.31995 8.30762V8.33237M8.31995 12.7876V12.8L8.32879 12.8088M11.5111 15.9912L11.5288 16.0088" stroke-width="3.52" stroke-linecap="round" stroke-linejoin="round" stroke="#C8332B"/>
+<path id="Vector_2" d="M23.68 3.84V14.08L16 21.76V28.8" stroke-width="3.52" stroke-linecap="round" stroke-linejoin="round" stroke="#1A1A1F"/>
+<path id="Vector_3" d="M16 32C17.7674 32 19.2 30.5673 19.2 28.8C19.2 27.0327 17.7674 25.6 16 25.6C14.2327 25.6 12.8 27.0327 12.8 28.8C12.8 30.5673 14.2327 32 16 32Z" fill="#1A1A1F"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_65_3760">
+<rect width="32" height="32" fill="white"/>
+</clipPath>
+</defs>
+</svg>
