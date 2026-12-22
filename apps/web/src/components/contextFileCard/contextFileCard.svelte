@@ -1,5 +1,10 @@
 <script lang="ts" module>
+  // Geist Mono Regular and SemiBold, as in diffs (Latin subsets ship per
+  // unicode-range, loaded on demand).
+  import '@fontsource/geist-mono/400.css';
+  import '@fontsource/geist-mono/600.css';
   import type { OpenContextFile } from '#lib/review/contextBrowser.svelte.ts';
+  import type { DiffHunk } from '#lib/review/patch.ts';
 
   export type ContextFileCardProps = {
     file: OpenContextFile;
@@ -11,9 +16,22 @@
   const KB = 1024;
   const size = (bytes: number) =>
     bytes < KB ? `${bytes} B` : `${Math.round(bytes / KB).toLocaleString('en')} KB`;
+
+  /** The whole file as one hunk of unchanged rows, so diff highlighting reads it. */
+  const sourceHunk = (lines: string[]): DiffHunk => ({
+    header: '',
+    rows: lines.map((code, i) => ({
+      type: 'context',
+      oldNumber: i + 1,
+      newNumber: i + 1,
+      code,
+    })),
+  });
 </script>
 
 <script lang="ts">
+  import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
+
   let { file, id, onclose, onretry }: ContextFileCardProps = $props();
 
   const data = $derived(file.load.state === 'ready' ? file.load.data : null);
@@ -23,6 +41,17 @@
       ? data.content.replace(/\r?\n$/, '').split(/\r?\n/)
       : [],
   );
+
+  // Lines render as plain text first, then pick up syntax tokens as they load.
+  // Each file (and each load of it) gets fresh slots, and the previous run is
+  // stopped, so late tokens can't land on another file.
+  const hunks = $derived(lines.length > 0 ? [sourceHunk(lines)] : []);
+  const tokens = $derived(rowTokenSlots(hunks));
+  $effect(() => {
+    if (hunks.length === 0) return;
+    return highlightRows(file.path, hunks, tokens);
+  });
+
   const unsupported = $derived.by(() => {
     if (data?.kind !== 'unsupported') return null;
     switch (data.reason) {
@@ -74,7 +103,8 @@
     {:else if lines.length === 0}
       <p class="note">This file is empty.</p>
     {:else}
-      <pre class="source"><code>{#each lines as line, i (i)}<span class="row"><span class="ln" aria-hidden="true">{i + 1}</span><span class="text">{line}</span></span>{/each}</code></pre>
+      <!-- One line, so no template whitespace lands inside the `pre`. Tokens are rendered as text, never as HTML. -->
+      <pre class="source"><code>{#each lines as line, i (i)}{@const lineTokens = tokens[0]?.[i]?.value}<span class="row"><span class="ln" aria-hidden="true">{i + 1}</span><span class="text">{#if lineTokens}{#each lineTokens as token, index (index)}<span class="token" class:italic={token.italic} class:bold={token.bold} class:underline={token.underline} style:--token-light={token.light} style:--token-dark={token.dark}>{token.content}</span>{/each}{:else}{line}{/if}</span></span>{/each}</code></pre>
     {/if}
   </div>
 </article>
@@ -103,26 +133,29 @@
   }
 
   .kind {
-    padding: 2px 6px;
+    padding: --spacing(0.5) --spacing(1.5);
     border-radius: var(--radius-sm);
     background-color: light-dark(var(--color-slate-100), #21262d);
     color: var(--color-muted-token);
-    font-size: 11px;
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
     font-weight: var(--font-weight-semibold);
   }
 
   .path {
     min-width: 0;
     color: var(--color-on-card-token);
-    font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 13px;
+    font-family: 'Geist Mono', var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
     font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
   }
 
   .meta {
     color: var(--color-muted-token);
-    font-size: 12px;
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
   }
 
   .close {
@@ -135,7 +168,8 @@
     border: 0;
     background: none;
     color: var(--color-link-token);
-    font-size: 13px;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
     cursor: pointer;
 
     &:hover {
@@ -144,15 +178,15 @@
 
     &:focus-visible {
       outline: 2px solid var(--color-focus-token);
-      outline-offset: 2px;
+      outline-offset: --spacing(0.5);
     }
   }
 
   .note {
     padding: --spacing(3);
     color: var(--color-muted-token);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: var(--text-sm);
+    line-height: var(--leading-normal);
   }
 
   .error {
@@ -163,15 +197,21 @@
     color: var(--color-danger-token);
   }
 
+  /*
+   * The context row colors of `<DiffLine>` (`rowPalette.context`), which token
+   * colors are checked against for 4.5:1 contrast.
+   */
   .source {
     max-height: 70vh;
     margin: 0;
     padding: --spacing(2) 0;
     overflow: auto;
-    color: var(--color-on-card-token);
-    font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
-    line-height: 1.6;
+    background-color: light-dark(#ffffff, #161b22);
+    color: light-dark(#24292f, #c9d1d9);
+    font-family: 'Geist Mono', var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-normal);
+    line-height: var(--leading-relaxed);
     tab-size: 4;
   }
 
@@ -181,15 +221,31 @@
 
   .ln {
     flex-shrink: 0;
-    width: 4.5em;
-    padding-right: 1em;
+    width: --spacing(14);
+    padding-right: --spacing(3);
     color: var(--color-subtle-token);
     text-align: right;
     user-select: none;
   }
 
   .text {
-    padding-right: 1em;
+    padding-right: --spacing(3);
     white-space: pre;
+  }
+
+  .token {
+    color: light-dark(var(--token-light), var(--token-dark));
+
+    &.italic {
+      font-style: italic;
+    }
+
+    &.bold {
+      font-weight: var(--font-weight-bold);
+    }
+
+    &.underline {
+      text-decoration: underline;
+    }
   }
 </style>

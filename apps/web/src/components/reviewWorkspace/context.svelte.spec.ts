@@ -45,6 +45,7 @@ const listings: Record<string, ContextEntry[]> = {
     entry('link', 'symlink'),
     entry('README.md'),
     entry('vendor', 'submodule'),
+    entry('LICENSE'),
     entry('z.ts'),
     // A repeated entry shows once.
     entry('z.ts'),
@@ -60,7 +61,8 @@ type TreeAnswer = ApiResult<{
   truncated: boolean;
 }>;
 
-function fakeApi() {
+/** Answers for the files in `contents`, and a stock answer for the rest. */
+function fakeApi(contents: Record<string, string> = {}) {
   const tree = vi.fn(
     async (_sha: string, path: string): Promise<TreeAnswer> => ({
       ok: true,
@@ -82,7 +84,9 @@ function fakeApi() {
         headSha: SHA,
         path,
         kind: 'text',
-        content: `<img src=x onerror="alert(1)">\nsecond line of ${path}\n`,
+        content:
+          contents[path] ??
+          `<img src=x onerror="alert(1)">\nsecond line of ${path}\n`,
         size: 40,
       },
     }),
@@ -408,5 +412,123 @@ describe('ReviewWorkspace unchanged files', () => {
     expect(document.body.textContent).not.toContain('old head');
     await button('Browse repository root').click();
     expect(api.tree).toHaveBeenLastCalledWith(NEW_SHA, '');
+  });
+
+  describe('source highlighting', () => {
+    const SOURCE = [
+      'const greeting = "<b>hi</b>";',
+      '\tif (greeting) {',
+      '    // <img src=x onerror="alert(1)">',
+      '\t}',
+    ].join('\n');
+    const LICENSE = 'Plain <i>license</i> text\n  indented line\n';
+    const LARGE_LINES = 3000;
+    const large = Array.from(
+      { length: LARGE_LINES },
+      (_, i) => `export const value${i + 1} = ${i + 1};`,
+    ).join('\n');
+
+    const sourceRows = () => [
+      ...(contextCard()?.querySelectorAll<HTMLElement>('.row') ?? []),
+    ];
+    const rowText = () =>
+      sourceRows().map((row) => [
+        row.querySelector('.ln')?.textContent,
+        row.querySelector('.text')?.textContent,
+      ]);
+    const cardTokens = () =>
+      contextCard()?.querySelectorAll('.token').length ?? 0;
+    // The changed files' diffs use the same highlighter, so once they show
+    // tokens it has had time to reach the open file too.
+    const diffTokens = () =>
+      document.querySelectorAll('details .diff-line .token').length;
+
+    async function open(name: string) {
+      await unchanged().getByRole('button', { name, exact: true }).click();
+    }
+
+    it('highlights a supported language as text, keeping whitespace, numbering and read-only', async () => {
+      const { api, viewed } = await setup(
+        fakeApi({ 'src/util.ts': `${SOURCE}\n` }),
+      );
+      await button('Browse all files in src').click();
+      await open('util.ts');
+      expect(api.file).toHaveBeenCalledExactlyOnceWith(SHA, 'src/util.ts');
+      const expected = SOURCE.split('\n').map((line, i) => [`${i + 1}`, line]);
+      await expect.poll(rowText).toEqual(expected);
+
+      await expect.poll(cardTokens, { timeout: 10_000 }).toBeGreaterThan(0);
+      // Same text, same line numbers, same whitespace after highlighting.
+      expect(rowText()).toEqual(expected);
+      const card = contextCard() as HTMLElement;
+      expect(card.querySelector('b, img')).toBeNull();
+      const token = card.querySelector('.token') as HTMLElement;
+      expect(token.style.getPropertyValue('--token-light')).toMatch(
+        /^#[0-9a-f]{6}$/,
+      );
+      const source = card.querySelector('.source') as HTMLElement;
+      expect(getComputedStyle(source).fontFamily).toContain('Geist Mono');
+      expect(
+        getComputedStyle(card.querySelector('.text') as HTMLElement).whiteSpace,
+      ).toBe('pre');
+
+      // Still not a diff.
+      expect(card.querySelector('input')).toBeNull();
+      expect(card.querySelector('details')).toBeNull();
+      expect(card.textContent).not.toMatch(/comment/i);
+      expect(diffCards()).toBe(4);
+      await expect.element(page.getByText(summaryText)).toBeVisible();
+      await page.getByRole('checkbox', { name: 'Viewed: z.ts' }).click();
+      expect(viewed.save).toHaveBeenCalledExactlyOnceWith('z.ts', true);
+      expect(cardTokens()).toBeGreaterThan(0);
+    });
+
+    it('leaves a file without a grammar as plain, escaped text', async () => {
+      await setup(fakeApi({ LICENSE }));
+      await browseRoot();
+      await open('LICENSE');
+      await expect.poll(rowText).toEqual([
+        ['1', 'Plain <i>license</i> text'],
+        ['2', '  indented line'],
+      ]);
+      await expect.poll(diffTokens, { timeout: 10_000 }).toBeGreaterThan(0);
+      expect(cardTokens()).toBe(0);
+      expect(contextCard()?.querySelector('i')).toBeNull();
+    });
+
+    it('drops late tokens when switching away from a large file mid-highlight', async () => {
+      await setup(fakeApi({ 'src/util.ts': large, LICENSE }));
+      await button('Browse all files in src').click();
+      await open('util.ts');
+      // Every line of a large file is there and numbered, as plain text first.
+      await expect.poll(() => sourceRows().length).toBe(LARGE_LINES);
+      expect(rowText().at(-1)).toEqual([
+        `${LARGE_LINES}`,
+        `export const value${LARGE_LINES} = ${LARGE_LINES};`,
+      ]);
+      await expect.poll(cardTokens, { timeout: 10_000 }).toBeGreaterThan(0);
+
+      await browseRoot();
+      await open('LICENSE');
+      await expect.poll(() => sourceRows().length).toBe(2);
+      // Give an unstopped run on the large file time to land anywhere.
+      await new Promise((r) => setTimeout(r, 500));
+      expect(cardTokens()).toBe(0);
+      expect(contextCard()?.textContent).not.toContain('value');
+      expect(contextCard()?.textContent).toContain('LICENSE');
+
+      // Back on the large file it highlights afresh, through to the last line.
+      await button('Browse all files in src').click();
+      await open('util.ts');
+      await expect
+        .poll(
+          () => sourceRows().at(-1)?.querySelectorAll('.token').length ?? 0,
+          { timeout: 20_000 },
+        )
+        .toBeGreaterThan(0);
+      expect(rowText().at(-1)?.[1]).toBe(
+        `export const value${LARGE_LINES} = ${LARGE_LINES};`,
+      );
+    });
   });
 });
