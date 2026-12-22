@@ -186,6 +186,143 @@ describe('ReviewWorkspace', () => {
       .toBeVisible();
   });
 
+  describe('layout', () => {
+    const radio = (name: string) => page.getByRole('radio', { name });
+    const layoutOf = (path: string) =>
+      card(path)?.querySelector('.split')
+        ? 'split'
+        : card(path)?.querySelector('.lines')
+          ? 'unified'
+          : 'closed';
+
+    it('starts unified and switches every card from the keyboard', async () => {
+      await render(ReviewWorkspace, {
+        files: [file('z.ts'), file('src/b.ts')],
+      });
+      await expect
+        .element(page.getByRole('group', { name: 'Diff layout' }))
+        .toBeVisible();
+      await expect.element(radio('Unified')).toBeChecked();
+      expect([layoutOf('z.ts'), layoutOf('src/b.ts')]).toEqual([
+        'unified',
+        'unified',
+      ]);
+
+      radio('Unified').element().focus();
+      await userEvent.keyboard('{ArrowRight}');
+      await expect.element(radio('Side-by-side')).toBeChecked();
+      await expect.poll(() => layoutOf('z.ts')).toBe('split');
+      expect(layoutOf('src/b.ts')).toBe('split');
+
+      await userEvent.keyboard('{ArrowLeft}');
+      await expect.element(radio('Unified')).toBeChecked();
+      await expect.poll(() => layoutOf('z.ts')).toBe('unified');
+    });
+
+    it('keeps highlighted tokens when switching', async () => {
+      await render(ReviewWorkspace, {
+        files: [
+          {
+            ...file('src/a.ts'),
+            additions: 1,
+            deletions: 1,
+            changes: 2,
+            patch: '@@ -1,2 +1,2 @@\n keep\n-before\n+after',
+          },
+        ],
+      });
+      const codes = () =>
+        [...document.querySelectorAll('.diff-line .code')].map(
+          (code) => code.innerHTML,
+        );
+      await expect
+        .poll(() => document.querySelectorAll('.token').length, {
+          timeout: 10_000,
+        })
+        .toBe(3);
+      const [keep, before, after] = codes();
+
+      await page.getByText('Side-by-side', { exact: true }).click();
+      await expect.poll(() => layoutOf('src/a.ts')).toBe('split');
+      // Straight away, not after highlighting again.
+      // Old side, then new side.
+      expect(codes()).toEqual([keep, before, keep, after]);
+
+      await page.getByText('Unified', { exact: true }).click();
+      await expect.poll(() => layoutOf('src/a.ts')).toBe('unified');
+      expect(codes()).toEqual([keep, before, after]);
+    });
+
+    it('keeps the filter, selection, open files and marks', async () => {
+      const save = vi.fn(async () => {});
+      await render(ReviewWorkspace, {
+        files: [...files, file('src/c.ts'), file('src/huge.ts', 5000)],
+        viewed: { paths: [], save },
+      });
+      const input = page.getByPlaceholder('Filter files...');
+      await input.fill('src');
+      await expect.poll(() => card('z.ts')).toBeNull();
+      await treeItem('big.ts').click();
+      await expect.poll(() => card('src/big.ts')?.open).toBe(true);
+      summary('src/b.ts').click();
+      await expect.poll(() => card('src/b.ts')?.open).toBe(false);
+      await viewedBox('src/c.ts').click();
+      await expect.poll(() => card('src/c.ts')?.open).toBe(false);
+      const before = ['src/b.ts', 'src/big.ts', 'src/c.ts', 'src/huge.ts'].map(
+        card,
+      );
+
+      await page.getByText('Side-by-side', { exact: true }).click();
+      await expect.element(radio('Side-by-side')).toBeChecked();
+      await expect.poll(() => layoutOf('src/big.ts')).toBe('split');
+      expect(
+        ['src/b.ts', 'src/big.ts', 'src/c.ts', 'src/huge.ts'].map(card),
+      ).toEqual(before);
+      await expect.element(input).toHaveValue('src');
+      expect(card('z.ts')).toBeNull();
+      await expect
+        .element(treeItem('big.ts'))
+        .toHaveAttribute('aria-current', 'true');
+      expect(card('src/b.ts')?.open).toBe(false);
+      expect(card('src/c.ts')?.open).toBe(false);
+      await expect.element(viewedBox('src/c.ts')).toBeChecked();
+      expect(card('src/huge.ts')?.open).toBe(false);
+      expect(save).toHaveBeenCalledTimes(1);
+
+      // Cards opened later use the current layout too.
+      summary('src/b.ts').click();
+      await expect.poll(() => layoutOf('src/b.ts')).toBe('split');
+    });
+
+    it.each(['light', 'dark'])(
+      'tells the chosen layout apart from keyboard focus in %s',
+      async (scheme) => {
+        await render(ReviewWorkspace, { files: [file('z.ts')] });
+        document.body.style.colorScheme = scheme;
+        const label = (name: string) =>
+          radio(name).element().closest('label') as HTMLElement;
+        const [chosen, other] = [label('Unified'), label('Side-by-side')];
+        const bg = (el: HTMLElement) => getComputedStyle(el).backgroundColor;
+        const fill = bg(chosen);
+        expect(fill).not.toBe(bg(other));
+        expect(getComputedStyle(chosen).color).not.toBe(
+          getComputedStyle(other).color,
+        );
+
+        radio('Unified').element().focus();
+        await userEvent.keyboard('{ArrowRight}');
+        await expect.element(radio('Side-by-side')).toBeChecked();
+        // Focus moved with the choice: a focus ring on top of the fill.
+        const focused = getComputedStyle(other);
+        expect(focused.outlineStyle).toBe('solid');
+        expect(focused.outlineColor).not.toBe(focused.backgroundColor);
+        expect(focused.backgroundColor).toBe(fill);
+        expect(getComputedStyle(chosen).outlineStyle).toBe('none');
+        document.body.style.colorScheme = '';
+      },
+    );
+  });
+
   describe('Viewed marks', () => {
     const marks = (paths: string[] = [], save = vi.fn(async () => {})) => ({
       paths,

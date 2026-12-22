@@ -25,6 +25,7 @@
   import { tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import DiffCard, {
+    type DiffLayout,
     LARGE_DIFF_LINES,
   } from '#components/diffCard/diffCard.svelte';
   import ReviewFileTree from '#components/reviewFileTree/reviewFileTree.svelte';
@@ -41,6 +42,13 @@
   // Filtering mounts and unmounts whole diffs, so wait for a pause in typing.
   const filter = new Debounced(() => query, 150);
   let selected = $state<string | null>(null);
+  // Lasts while the workspace is mounted; every card follows it.
+  let layout = $state<DiffLayout>('unified');
+  const layouts: { value: DiffLayout; label: string }[] = [
+    { value: 'unified', label: 'Unified' },
+    { value: 'split', label: 'Side-by-side' },
+  ];
+  const uid = $props.id();
   // Only files the reviewer opened or closed; the rest use the default. Kept
   // here, not in the cards, so filtering doesn't lose it.
   const toggled = new SvelteMap<string, boolean>();
@@ -116,16 +124,36 @@
       {/if}
     </header>
 
-    <label class="filter">
-      <SearchIcon size={13} aria-hidden="true" />
-      <span class="sr-only">Filter files</span>
-      <input type="search" placeholder="Filter files..." bind:value={query}>
-    </label>
+    <div class="toolbar">
+      <label class="filter">
+        <SearchIcon size={13} aria-hidden="true" />
+        <span class="sr-only">Filter files</span>
+        <input type="search" placeholder="Filter files..." bind:value={query}>
+      </label>
+
+      <!-- Native radios: Tab reaches the group, arrow keys switch layouts. -->
+      <fieldset class="layout">
+        <legend class="sr-only">Diff layout</legend>
+        {#each layouts as option (option.value)}
+          <label class:checked={layout === option.value}>
+            <input
+              class="sr-only"
+              type="radio"
+              name="diff-layout-{uid}"
+              value={option.value}
+              bind:group={layout}
+            >
+            {option.label}
+          </label>
+        {/each}
+      </fieldset>
+    </div>
 
     {#each visible as file (file.filename)}
       <DiffCard
         {file}
         id={anchor(file.filename)}
+        {layout}
         viewed={viewedPaths.has(file.filename)}
         viewedBusy={saving.has(file.filename)}
         onviewedchange={viewed
@@ -149,6 +177,8 @@
 </div>
 
 <style>
+  @reference "#app.css";
+
   .review {
     --border: light-dark(#e2e8f0, #21262d);
     --muted: light-dark(#475569, #8b949e);
@@ -211,6 +241,41 @@
     color: var(--muted);
     font-size: 13px;
     line-height: 1.5;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: --spacing(2);
+  }
+
+  .layout {
+    display: flex;
+    padding: --spacing(0.5);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-md);
+    background-color: var(--color-card-token);
+
+    & label {
+      padding: --spacing(0.75) --spacing(2.5);
+      border-radius: var(--radius-sm);
+      color: var(--color-muted-token);
+      /* Matches the filter input beside it. */
+      font-size: 13px;
+      cursor: pointer;
+
+      &.checked {
+        background-color: var(--color-selected-token);
+        color: var(--color-on-card-token);
+      }
+
+      &:has(input:focus-visible) {
+        outline: 2px solid var(--color-focus-token);
+        outline-offset: -1px;
+      }
+    }
   }
 
   .filter {

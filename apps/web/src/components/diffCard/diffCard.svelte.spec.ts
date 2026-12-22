@@ -119,6 +119,160 @@ describe('DiffCard', () => {
     await expect.element(page.getByText(message)).toBeVisible();
   });
 
+  describe('side-by-side layout', () => {
+    // Replacement, uneven run, context break and a second hunk.
+    const patch = [
+      '@@ -18,4 +18,4 @@ setup()',
+      ' keep',
+      '-before',
+      '-gone',
+      '+after',
+      ' middle',
+      '+extra',
+      '@@ -40 +40,2 @@ later()',
+      ' tail',
+      '+new',
+    ].join('\n');
+
+    /** One side's rows (hunk bands included), in order. */
+    const side = (name: 'old' | 'new') =>
+      [
+        ...(document.querySelector(`.side.${name} .lines`)?.children ?? []),
+      ] as HTMLElement[];
+
+    /** Each row as [left, right]: `type number code`, or null for a blank. */
+    const pairs = () => {
+      const describe = (cell: HTMLElement) => {
+        if (cell.classList.contains('blank')) return null;
+        const number = cell.querySelector('.number')?.textContent;
+        return `${cell.dataset.type} ${number} ${cell.querySelector('.code')?.textContent}`;
+      };
+      const lines = (name: 'old' | 'new') =>
+        side(name).filter((el) => !el.classList.contains('hunk'));
+      const [left, right] = [lines('old'), lines('new')];
+      expect(left).toHaveLength(right.length);
+      return left.map((cell, i) => [describe(cell), describe(right[i])]);
+    };
+
+    it('lines old lines up on the left and new lines on the right', async () => {
+      await render(DiffCard, { file: file({ patch }), layout: 'split' });
+      await expect
+        .element(page.getByText('@@ -18,4 +18,4 @@ setup()'))
+        .toBeVisible();
+      await expect
+        .element(page.getByText('@@ -40 +40,2 @@ later()'))
+        .toBeVisible();
+      expect(pairs()).toEqual([
+        ['context 18 keep', 'context 18 keep'],
+        ['removed 19 before', 'added 19 after'],
+        ['removed 20 gone', null],
+        ['context 21 middle', 'context 20 middle'],
+        [null, 'added 21 extra'],
+        ['context 40 tail', 'context 40 tail'],
+        [null, 'added 41 new'],
+      ]);
+      // Both sides stay level row by row, hunk bands included.
+      const [left, right] = [side('old'), side('new')];
+      expect(left).toHaveLength(9);
+      left.forEach((cell, i) => {
+        const [l, r] = [cell, right[i]].map((el) => el.getBoundingClientRect());
+        expect([l.top, l.height]).toEqual([r.top, r.height]);
+      });
+      const [oldSide, newSide] = ['Old', 'New'].map((name) =>
+        page
+          .getByRole('region', { name: `${name} version of src/admin.ts` })
+          .element()
+          .getBoundingClientRect(),
+      );
+      expect(oldSide.right).toBeLessThanOrEqual(newSide.left);
+      // The header reads once.
+      expect(right[0]).toHaveAttribute('aria-hidden', 'true');
+      expect(right[0].textContent?.trim()).toBe('');
+    });
+
+    it('highlights each side with its original row tokens', async () => {
+      await render(DiffCard, { file: file(), layout: 'split' });
+      await expect
+        .poll(() => rows().filter((r) => r.querySelector('.token')).length, {
+          timeout: 10_000,
+        })
+        .toBe(4);
+      expect(pairs()).toEqual([
+        ['context 18 keep', 'context 18 keep'],
+        ['removed 19 before', 'added 19 after'],
+      ]);
+    });
+
+    it('leaves files without a grammar as plain text', async () => {
+      await render(DiffCard, {
+        file: file({ filename: 'notes.unknownext' }),
+        layout: 'split',
+      });
+      await render(DiffCard, { file: file(), layout: 'split' });
+      await expect
+        .poll(() => document.querySelectorAll('.token').length, {
+          timeout: 10_000,
+        })
+        .toBeGreaterThan(0);
+      const plain = rows().slice(0, 4);
+      expect(plain.every((row) => !row.querySelector('.token'))).toBe(true);
+      expect(
+        plain.map((row) => row.querySelector('.code')?.textContent),
+      ).toEqual(['keep', 'before', 'keep', 'after']);
+    });
+
+    it('scrolls long lines instead of cutting them off', async () => {
+      const long = 'x'.repeat(2000);
+      await render(DiffCard, {
+        file: file({ patch: `@@ -1 +1 @@\n-short\n+${long}` }),
+        layout: 'split',
+      });
+      // Only the side with the long line scrolls; the other stays in view.
+      const old = page
+        .getByRole('region', { name: 'Old version of src/admin.ts' })
+        .element();
+      const next = page
+        .getByRole('region', { name: 'New version of src/admin.ts' })
+        .element();
+      expect(next.scrollWidth).toBeGreaterThan(next.clientWidth);
+      expect(old.scrollWidth).toBe(old.clientWidth);
+      expect(old.getBoundingClientRect().width).toBeCloseTo(
+        next.getBoundingClientRect().width,
+        0,
+      );
+      for (const code of document.querySelectorAll<HTMLElement>('.code')) {
+        expect(code.scrollWidth).toBeLessThanOrEqual(code.clientWidth);
+      }
+      // Each side scrolls from the keyboard.
+      expect([old.tabIndex, next.tabIndex]).toEqual([0, 0]);
+    });
+
+    it('keeps the rename note', async () => {
+      await render(DiffCard, {
+        file: file({ status: 'renamed', previous_filename: 'src/old.ts' }),
+        layout: 'split',
+      });
+      await expect.element(page.getByText(/Renamed from/)).toBeVisible();
+      expect(pairs()).toHaveLength(2);
+    });
+
+    it.each([
+      [{ status: 'added', changes: 0 }, /may be binary or empty/],
+      [{ changes: 9000 }, /did not include this diff/],
+      [
+        { status: 'renamed', changes: 0, previous_filename: 'src/old.ts' },
+        /renamed without changes/,
+      ],
+    ] as const)('explains a missing patch: %j', async (extra, message) => {
+      await render(DiffCard, {
+        file: file({ ...extra, patch: undefined }),
+        open: true,
+        layout: 'split',
+      });
+      await expect.element(page.getByText(message)).toBeVisible();
+    });
+  });
+
   describe('Viewed checkbox', () => {
     it('is left out without a handler', async () => {
       await render(DiffCard, { file: file() });

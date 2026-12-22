@@ -282,6 +282,28 @@ describe('DiffLine', () => {
     expect(getComputedStyle(parts(root).code).color).toBe(rgb(fg));
   });
 
+  it.each([
+    ['old', 18, null],
+    ['new', null, 21],
+  ] as const)(
+    'shows only the %s number for one side',
+    async (side, oldN, newN) => {
+      const { root } = await renderIn('light', {
+        type: 'context',
+        oldNumber: 18,
+        newNumber: 21,
+        code: sample.context,
+        side,
+      });
+      const { gutter, oldNumber, newNumber, marker } = parts(root);
+      expect(oldNumber?.textContent ?? null).toBe(oldN === null ? null : '18');
+      expect(newNumber?.textContent ?? null).toBe(newN === null ? null : '21');
+      const g = gutter.getBoundingClientRect();
+      expect(g.width).toBe(44);
+      expect(marker.getBoundingClientRect().left).toBe(g.right);
+    },
+  );
+
   it('merges a custom class', async () => {
     const { root } = await renderIn('light', {
       type: 'context',

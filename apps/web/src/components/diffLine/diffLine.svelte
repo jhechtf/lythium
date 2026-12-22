@@ -20,6 +20,11 @@ export type DiffLineProps = {
 	 * `code`; their text is still rendered as text, never as HTML.
 	 */
 	tokens?: DiffToken[] | null;
+	/**
+	 * Shows the row as one side of a side-by-side diff: only that file's line
+	 * number, in a narrower gutter. Omitted shows both numbers.
+	 */
+	side?: 'old' | 'new' | null;
 	class?: ClassValue;
 };
 
@@ -37,6 +42,7 @@ const markers: Record<DiffLineType, string> = {
     newNumber = null,
     code,
     tokens = null,
+    side = null,
     class: className,
   }: DiffLineProps = $props();
 </script>
@@ -47,9 +53,9 @@ const markers: Record<DiffLineType, string> = {
   ancestor. Line numbers are shown exactly as supplied by the caller.
 -->
 <div class={["diff-line", type, className]} data-type={type}>
-  <div class="gutter">
-    <span class="number old">{oldNumber ?? ''}</span>
-    <span class="number new">{newNumber ?? ''}</span>
+  <div class="gutter" class:single={side}>
+    {#if side !== 'new'}<span class="number old">{oldNumber ?? ''}</span>{/if}
+    {#if side !== 'old'}<span class="number new">{newNumber ?? ''}</span>{/if}
   </div>
   <span class="marker">{markers[type]}</span>
   <!-- One line, so no template whitespace lands inside the `pre` cell. -->
@@ -107,6 +113,14 @@ const markers: Record<DiffLineType, string> = {
     font-size: 12px;
     /* 17px row minus the 1px top/bottom border, so the gutter never grows the row. */
     line-height: 15px;
+
+    /*
+     * One 28px number cell inside the same 8px inset. Pixels, like the rest
+     * of the gutter, so the hunk band's 72px offset in DiffCard still lines up.
+     */
+    &.single {
+      width: 44px;
+    }
   }
 
   .number {
