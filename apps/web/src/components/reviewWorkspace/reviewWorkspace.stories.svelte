@@ -28,4 +28,16 @@
   args={{ files: [...files, file('src/generated.ts', 5000)] }}
 />
 
+<!-- A folder whose only child is a folder shares its row in the tree. -->
+<Story
+  name="Compacted folders"
+  args={{
+    files: [
+      file('src/lib/components/componentA/componentA.svelte'),
+      file('src/lib/server/something-for-componentA.remote.ts'),
+      file('package.json'),
+    ],
+  }}
+/>
+
 <Story name="No files" args={{ files: [] }} />

@@ -133,9 +133,71 @@ async function setup(api: GuidedApi, headSha = HEAD) {
 
 const sidebar = () => page.getByRole('navigation', { name: 'Review groups' });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+const loadingText = () =>
+  page.getByRole('status').filter({ hasText: 'Loading review groups…' });
+
 beforeEach(() => page.viewport(1280, 900));
 
 describe('GuidedReview', () => {
+  it('shows a skeleton of the groups while they load, then the groups', async () => {
+    const groups = deferred<ApiResult<ReviewGroupsResponse>>();
+    const review = new GuidedReviewState(
+      fakeApi({ groups: vi.fn(() => groups.promise) }),
+      HEAD,
+    );
+    const loaded = review.load();
+    await render(GuidedReview, { files, review });
+
+    await expect.element(loadingText()).toBeInTheDocument();
+    const bars = document.querySelectorAll('.skeleton');
+    expect(bars.length).toBeGreaterThan(0);
+    for (const bar of bars) {
+      expect(bar.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(
+      document.querySelector('nav[aria-label="Review groups"]'),
+    ).toBeNull();
+    expect(document.getElementById('file-src/api.ts')).toBeNull();
+
+    groups.resolve({ ok: true, data: groupsData() });
+    await loaded;
+    await expect.element(sidebar()).toBeVisible();
+    await expect.element(loadingText()).not.toBeInTheDocument();
+    expect(document.querySelectorAll('.skeleton')).toHaveLength(0);
+  });
+
+  it('keeps the file tree on screen while retrying failed groups', async () => {
+    const retry = deferred<ApiResult<ReviewGroupsResponse>>();
+    const groups = vi
+      .fn<GuidedApi['groups']>()
+      .mockImplementationOnce(() => fail(502, 'Upstream error'))
+      .mockImplementationOnce(() => retry.promise)
+      .mockImplementation(() => ok(groupsData()));
+    await setup(fakeApi({ groups }));
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.element(loadingText()).toBeInTheDocument();
+    expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+    expect(document.querySelectorAll('.skeleton')).toHaveLength(0);
+
+    retry.resolve({ ok: false, error: { status: 502, message: 'Still down' } });
+    await expect
+      .element(page.getByText(/Review groups couldn't be loaded: Still down/))
+      .toBeVisible();
+    expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(sidebar()).toBeVisible();
+  });
+
   it('lists groups in saved order and opens the first unreviewed one', async () => {
     await setup(fakeApi());
     const items = [

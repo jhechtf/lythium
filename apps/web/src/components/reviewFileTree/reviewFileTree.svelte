@@ -23,6 +23,7 @@
     onbrowse,
   }: ReviewFileTreeProps = $props();
 
+  // Keyed by the folder's full path, not its label, which may span folders.
   const collapsed = new SvelteSet<string>();
 
   function toggle(path: string) {
