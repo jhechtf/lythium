@@ -1,8 +1,13 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import DiffStats from '#components/diffStats/diffStats.svelte';
+  import FinishReview from '#components/finishReview/finishReview.svelte';
+  import GuidedReview from '#components/guidedReview/guidedReview.svelte';
   import PrInfoPanel from '#components/prInfoPanel/prInfoPanel.svelte';
-  import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
+  import ProgressIndicator from '#components/progressIndicator/progressIndicator.svelte';
   import { diffTotals } from '#lib/review/fileTree.ts';
+  import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
+  import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 
   let { data } = $props();
 
@@ -12,6 +17,36 @@
   );
   const files = $derived(item?.diff.files ?? []);
   const totals = $derived(diffTotals(files));
+
+  // Guided review for this PR at the head the diff was read at; a new PR or
+  // head starts over.
+  const review = $derived(
+    new GuidedReviewState(
+      createGuidedApi(guidedBase(data.owner, data.repo, data.number)),
+      item?.pr.head.sha ?? '',
+    ),
+  );
+  $effect(() => {
+    const current = review;
+    // Loading reads its own state; only a new `review` should load again.
+    untrack(() => current.load());
+  });
+
+  const groupProgress = $derived.by(() => {
+    const groups = review.groups;
+    if (groups.state !== 'ready' || groups.data.groups.length === 0) return null;
+    if (review.progress.state !== 'ready') return null;
+    const ids = new Set(groups.data.groups.map((g) => g.id));
+    return {
+      total: ids.size,
+      reviewed: review.reviewedIds.filter((id) => ids.has(id)).length,
+    };
+  });
+  const pendingCount = $derived(
+    review.comments.state === 'ready'
+      ? (review.comments.data.pendingReview?.commentCount ?? 0)
+      : null,
+  );
 </script>
 
 <svelte:head>
@@ -36,6 +71,15 @@
         View on GitHub
       </a>
     {/if}
+    <div class="actions">
+      {#if groupProgress}
+        <ProgressIndicator {...groupProgress} />
+      {/if}
+      <FinishReview
+        {pendingCount}
+        onsubmit={(req) => review.finish(req)}
+      />
+    </div>
   </header>
 
   {#if data.stack.length > 1}
@@ -60,7 +104,7 @@
   <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
   {#key data.number}
     <div class="layout">
-      <ReviewWorkspace {files} />
+      <GuidedReview {files} {review} />
       <PrInfoPanel details={data.details} checks={data.checks} />
     </div>
   {/key}
@@ -101,6 +145,12 @@
       color: var(--link);
       font-size: 13px;
     }
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
   }
 
   h1 {

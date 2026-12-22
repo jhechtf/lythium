@@ -1,0 +1,190 @@
+import type {
+  CreateReviewCommentRequest,
+  ReviewCommentsResponse,
+  ReviewGroupsResponse,
+  ReviewProgressResponse,
+  SubmitReviewRequest,
+} from '@lythium/api/types';
+import type { ApiError, ApiResult, GuidedApi } from './guidedApi.ts';
+
+export type Loadable<T> =
+  | { state: 'loading' }
+  | { state: 'ready'; data: T }
+  | { state: 'error'; error: ApiError };
+
+const loading = { state: 'loading' } as const;
+
+function loaded<T>(result: ApiResult<T>): Loadable<T> {
+  return result.ok
+    ? { state: 'ready', data: result.data }
+    : { state: 'error', error: result.error };
+}
+
+/**
+ * Guided review state for one PR at the head sha the page's diff was read
+ * at: its groups, the reviewer's own progress, and the review threads
+ * (including the reviewer's pending comments). Writes only change local
+ * state once the API has saved them.
+ */
+export class GuidedReviewState {
+  groups = $state.raw<Loadable<ReviewGroupsResponse>>(loading);
+  progress = $state.raw<Loadable<ReviewProgressResponse>>(loading);
+  comments = $state.raw<Loadable<ReviewCommentsResponse>>(loading);
+  /** Group whose reviewed mark is being saved. */
+  savingGroup = $state<number | null>(null);
+  /** Why the last reviewed mark wasn't saved; cleared by the next attempt. */
+  markError = $state<string | null>(null);
+
+  readonly api: GuidedApi;
+  /** The head sha of the diff on screen. */
+  readonly headSha: string;
+
+  constructor(api: GuidedApi, headSha: string) {
+    this.api = api;
+    this.headSha = headSha;
+  }
+
+  /**
+   * The PR moved on since the diff was read: groups and progress belong to
+   * another head, so ranges may not match what's on screen and marks would
+   * land on code the reviewer hasn't seen. Writes are refused until a reload.
+   */
+  get stale(): boolean {
+    const shas = [this.groups, this.progress, this.comments].flatMap((l) =>
+      l.state === 'ready' ? [l.data.headSha] : [],
+    );
+    return shas.some((sha) => sha !== this.headSha);
+  }
+
+  get reviewedIds(): number[] {
+    return this.progress.state === 'ready'
+      ? this.progress.data.groups.reviewedIds
+      : [];
+  }
+
+  load() {
+    return Promise.all([
+      this.loadGroups(),
+      this.loadProgress(),
+      this.loadComments(),
+    ]);
+  }
+
+  async loadGroups() {
+    this.groups = loading;
+    this.groups = loaded(await this.api.groups());
+  }
+
+  async loadProgress() {
+    this.progress = loading;
+    this.progress = loaded(await this.api.progress());
+  }
+
+  async loadComments() {
+    // Keep threads on screen while they reload.
+    if (this.comments.state !== 'ready') this.comments = loading;
+    this.comments = loaded(await this.api.comments());
+  }
+
+  /** Saves the reviewer's mark on a group; true once the API has it. */
+  async setReviewed(id: number, reviewed: boolean): Promise<boolean> {
+    if (this.stale || this.savingGroup !== null) return false;
+    this.savingGroup = id;
+    this.markError = null;
+    try {
+      const result = await this.api.setGroupReviewed(id, reviewed);
+      if (!result.ok) {
+        this.markError =
+          result.error.status === 409
+            ? 'This pull request has new commits. Reload to review them.'
+            : result.error.message;
+        return false;
+      }
+      const progress = this.progress;
+      if (progress.state === 'ready') {
+        const ids = progress.data.groups.reviewedIds.filter((g) => g !== id);
+        if (reviewed) ids.push(id);
+        ids.sort((a, b) => a - b);
+        this.progress = {
+          state: 'ready',
+          data: {
+            ...progress.data,
+            groups: {
+              ...progress.data.groups,
+              reviewed: ids.length,
+              reviewedIds: ids,
+            },
+          },
+        };
+      } else {
+        // Progress never loaded: read it now that the mark is saved.
+        void this.loadProgress();
+      }
+      return true;
+    } finally {
+      this.savingGroup = null;
+    }
+  }
+
+  /** Starts a thread in the reviewer's pending review; it stays unpublished. */
+  async addComment(req: Omit<CreateReviewCommentRequest, 'commitId'>) {
+    const result = await this.api.createComment({
+      ...req,
+      commitId: this.headSha,
+    });
+    if (result.ok) {
+      this.updateComments((data) => {
+        const { thread, pendingReview } = result.data;
+        const files = data.files.some((f) => f.path === thread.path)
+          ? data.files.map((f) =>
+              f.path === thread.path
+                ? { ...f, threads: [...f.threads, thread] }
+                : f,
+            )
+          : [...data.files, { path: thread.path, threads: [thread] }];
+        return { ...data, files, pendingReview };
+      });
+    }
+    return result;
+  }
+
+  /** Replies in the reviewer's pending review; it stays unpublished. */
+  async reply(threadId: string, body: string) {
+    const result = await this.api.reply(threadId, body);
+    if (result.ok) {
+      this.updateComments((data) => ({
+        ...data,
+        pendingReview: result.data.pendingReview,
+        files: data.files.map((f) => ({
+          ...f,
+          threads: f.threads.map((t) =>
+            t.id === result.data.threadId
+              ? { ...t, comments: [...t.comments, result.data.comment] }
+              : t,
+          ),
+        })),
+      }));
+    }
+    return result;
+  }
+
+  /** Finish Review: submits the pending review, which publishes its comments. */
+  async finish(req: Omit<SubmitReviewRequest, 'commitId'>) {
+    const result = await this.api.submitReview({
+      ...req,
+      commitId: this.headSha,
+    });
+    if (result.ok) void this.loadComments();
+    return result;
+  }
+
+  private updateComments(
+    change: (data: ReviewCommentsResponse) => ReviewCommentsResponse,
+  ) {
+    if (this.comments.state === 'ready') {
+      this.comments = { state: 'ready', data: change(this.comments.data) };
+    } else {
+      void this.loadComments();
+    }
+  }
+}
