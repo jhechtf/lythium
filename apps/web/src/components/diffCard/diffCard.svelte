@@ -16,7 +16,7 @@
 <script lang="ts">
   import DiffLine from '#components/diffLine/diffLine.svelte';
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
-  import type { DiffToken } from '#lib/highlight/tokens.ts';
+  import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
   import { parsePatch } from '#lib/review/patch.ts';
 
   let {
@@ -28,40 +28,11 @@
   // Rows only exist while the card is open, so collapsed files cost nothing.
   const hunks = $derived(open ? parsePatch(file.patch) : []);
 
-  /** One row's syntax tokens; each row updates on its own as they arrive. */
-  class RowTokens {
-    value = $state.raw<DiffToken[] | undefined>();
-  }
-
-  // Rows render as plain text first. Once Shiki and the file's grammar have
-  // loaded, tokens replace them a window of rows at a time, so no single
-  // update re-renders the whole file. Unknown types and failures stay plain.
-  const tokens = $derived(
-    hunks.map((hunk) => hunk.rows.map(() => new RowTokens())),
-  );
-
+  // Rows render as plain text first, then pick up syntax tokens as they load.
+  const tokens = $derived(rowTokenSlots(hunks));
   $effect(() => {
     if (hunks.length === 0) return;
-    const filename = file.filename;
-    const current = hunks;
-    const slots = tokens;
-    const controller = new AbortController();
-    import('#lib/highlight/highlighter.ts')
-      .then(({ getDiffHighlighter }) => getDiffHighlighter())
-      .then((highlighter) =>
-        highlighter.highlight(filename, current, {
-          signal: controller.signal,
-          onRows: (hunk, firstRow, rows) => {
-            rows.forEach((row, i) => {
-              slots[hunk][firstRow + i].value = row;
-            });
-          },
-        }),
-      )
-      .catch(() => {
-        // Leave the diff as plain text.
-      });
-    return () => controller.abort();
+    return highlightRows(file.filename, hunks, tokens);
   });
 
   const label = $derived(`Diff of ${file.filename}`);
