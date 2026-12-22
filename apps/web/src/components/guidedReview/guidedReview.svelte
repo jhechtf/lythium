@@ -1,11 +1,15 @@
 <script lang="ts" module>
   import type { DiffFile } from '@lythium/api/types';
+  import type { ReviewWorkspaceProps } from '#components/reviewWorkspace/reviewWorkspace.svelte';
   import type { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 
   export type GuidedReviewProps = {
     /** Every file the PR changes. */
     files: DiffFile[];
     review: GuidedReviewState;
+    /** Viewed marks for the all-files view; see ReviewWorkspace. */
+    viewed?: ReviewWorkspaceProps['viewed'];
+    viewedNotice?: ReviewWorkspaceProps['viewedNotice'];
   };
 
   const UNASSIGNED = 'unassigned';
@@ -27,7 +31,7 @@
     unassignedEntries,
   } from '#lib/review/guided.ts';
 
-  let { files, review }: GuidedReviewProps = $props();
+  let { files, review, viewed, viewedNotice }: GuidedReviewProps = $props();
 
   /** `files` shows the file-tree view even when the PR has groups. */
   let view = $state<'groups' | 'files'>('groups');
@@ -254,7 +258,7 @@
         </button>
       </div>
     {/if}
-    <ReviewWorkspace {files} />
+    <ReviewWorkspace {files} {viewed} {viewedNotice} />
   </div>
 {/if}
 

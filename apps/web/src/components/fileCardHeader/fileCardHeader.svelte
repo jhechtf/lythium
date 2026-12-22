@@ -1,6 +1,7 @@
 <script lang="ts" module>
 // Geist Mono SemiBold (Latin subsets ship per unicode-range, loaded on demand).
 import '@fontsource/geist-mono/600.css';
+import type { Snippet } from 'svelte';
 import type { ClassValue } from 'svelte/elements';
 
 export type FileCardHeaderProps = {
@@ -10,6 +11,8 @@ export type FileCardHeaderProps = {
 	additions?: number;
 	/** Lines removed from this file. */
 	deletions?: number;
+	/** Controls shown after the counts, such as the Viewed checkbox. */
+	end?: Snippet;
 	class?: ClassValue;
 };
 
@@ -29,6 +32,7 @@ function splitPath(path: string): [dir: string, base: string] {
     filename,
     additions = 0,
     deletions = 0,
+    end,
     class: className,
   }: FileCardHeaderProps = $props();
 
@@ -46,6 +50,7 @@ function splitPath(path: string): [dir: string, base: string] {
     {#if dir}<span class="dir">{dir}</span>{/if}<span class="base">{base}</span>
   </span>
   <DiffStats {additions} {deletions} class="stats" />
+  {@render end?.()}
 </div>
 
 <style>

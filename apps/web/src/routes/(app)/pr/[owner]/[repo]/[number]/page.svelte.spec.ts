@@ -30,7 +30,9 @@ const stackItem = (number: number, filename: string): StackItem => ({
   },
 });
 
-const props = (number: number, stack: StackItem[]) =>
+type Progress = { headSha: string; viewedPaths: string[] } | null;
+
+const props = (number: number, stack: StackItem[], progress: Progress = null) =>
   ({
     data: {
       owner: 'acme',
@@ -40,15 +42,22 @@ const props = (number: number, stack: StackItem[]) =>
       viewer: null,
       details: Promise.resolve(null),
       checks: Promise.resolve(null),
+      progress,
     },
   }) as unknown as ComponentProps<typeof Page>;
 
 const stack = [stackItem(7, 'parent.ts'), stackItem(8, 'child.ts')];
 
-/** The page's guided-review endpoints; `groups` decides which view shows. */
-function stubGuided(groups: unknown[] = []) {
-  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+/**
+ * The page's guided-review endpoints; `groups` decides which view shows.
+ * Saving a Viewed mark answers `viewedStatus`.
+ */
+function stubGuided(groups: unknown[] = [], viewedStatus = 204) {
+  const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/viewed')) {
+      return new Response(null, { status: viewedStatus });
+    }
     if (url.endsWith('/groups')) {
       return Response.json({
         headSha: 'abc',
@@ -122,6 +131,85 @@ describe('review page', () => {
       .element(page.getByPlaceholder('Filter files...'))
       .toHaveValue('');
     expect(document.getElementById('file-parent.ts')).not.toBeNull();
+  });
+
+  describe('Viewed marks', () => {
+    const box = () => page.getByRole('checkbox', { name: 'Viewed: child.ts' });
+
+    it('starts files viewed at the displayed head collapsed and saves changes', async () => {
+      const fetch = stubGuided();
+      await render(
+        Page,
+        props(8, stack, { headSha: 'ABC', viewedPaths: ['child.ts'] }),
+      );
+      await expect.element(box()).toBeChecked();
+      const card = document.getElementById(
+        'file-child.ts',
+      ) as HTMLDetailsElement;
+      expect(card.open).toBe(false);
+
+      await box().click();
+      await expect.poll(() => card.open).toBe(true);
+      expect(fetch).toHaveBeenCalledWith('/pr/acme/web/8/viewed', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'child.ts', viewed: false }),
+      });
+    });
+
+    it('keeps marks in the all-files view of a grouped PR', async () => {
+      stubGuided([
+        {
+          id: 1,
+          name: 'Child change',
+          description: null,
+          position: 0,
+          source: 'manual',
+          createdBy: null,
+          files: [{ path: 'child.ts', startLine: null, endLine: null }],
+        },
+      ]);
+      await render(
+        Page,
+        props(8, stack, { headSha: 'abc', viewedPaths: ['child.ts'] }),
+      );
+      await page.getByRole('button', { name: 'Show all files' }).click();
+      await expect.element(box()).toBeChecked();
+    });
+
+    it('reports a refused save instead of keeping the mark', async () => {
+      stubGuided([], 502);
+      await render(Page, props(8, stack, { headSha: 'abc', viewedPaths: [] }));
+      await box().click();
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent('Couldn’t save child.ts as viewed. Try again.');
+      await expect.element(box()).not.toBeChecked();
+    });
+
+    it('ignores marks for another head and turns marking off', async () => {
+      await render(
+        Page,
+        props(8, stack, { headSha: 'def', viewedPaths: ['child.ts'] }),
+      );
+      await expect
+        .element(page.getByText(/changed since the diff loaded/))
+        .toBeVisible();
+      expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+      expect(
+        (document.getElementById('file-child.ts') as HTMLDetailsElement).open,
+      ).toBe(true);
+    });
+
+    it('still shows the diff when progress is unavailable', async () => {
+      await render(Page, props(8, stack));
+      await expect
+        .element(page.getByText('Viewed marks are unavailable right now.'))
+        .toBeVisible();
+      expect(
+        (document.getElementById('file-child.ts') as HTMLDetailsElement).open,
+      ).toBe(true);
+    });
   });
 
   it("loads the PR's groups and shows progress and Finish Review in the top bar", async () => {

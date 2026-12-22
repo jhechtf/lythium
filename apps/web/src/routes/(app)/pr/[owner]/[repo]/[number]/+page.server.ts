@@ -1,6 +1,7 @@
 import type {
   PRChecksResponse,
   PRDetailsResponse,
+  ReviewProgressResponse,
   StackDiffResponse,
 } from '@lythium/api/types';
 import { error } from '@sveltejs/kit';
@@ -32,6 +33,9 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
 
   const details = optional<PRDetailsResponse>('');
   const checks = optional<PRChecksResponse>('/checks');
+  // The reviewer's Viewed marks, read once so viewed files start collapsed.
+  // Without them the diff still loads, just without marks.
+  const progress = optional<ReviewProgressResponse>('/progress');
 
   let res: Response;
   try {
@@ -63,5 +67,19 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
     stack: data.stack,
     details,
     checks,
+    progress: viewedMarks(await progress),
   };
 };
+
+/** Only what the page needs from progress: whose head it is and what's viewed. */
+function viewedMarks(
+  p: ReviewProgressResponse | null,
+): { headSha: string; viewedPaths: string[] } | null {
+  if (typeof p?.headSha !== 'string' || !Array.isArray(p.files?.viewedPaths)) {
+    return null;
+  }
+  return {
+    headSha: p.headSha,
+    viewedPaths: p.files.viewedPaths.filter((x) => typeof x === 'string'),
+  };
+}
