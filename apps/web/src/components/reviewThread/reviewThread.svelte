@@ -91,26 +91,28 @@
 </section>
 
 <style>
+  @reference "#app.css";
+
   .thread {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px 16px;
-    border-block: 1px solid light-dark(#e2e8f0, #21262d);
-    background-color: light-dark(#ffffff, #161b22);
+    gap: --spacing(2);
+    padding: --spacing(3) --spacing(4);
+    border-block: 1px solid var(--color-card-border-token);
+    background-color: var(--color-thread-token);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
   }
 
   .meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: light-dark(#475569, #8b949e);
-    font-size: 12px;
+    gap: --spacing(2);
+    color: var(--color-muted-token);
+    font-size: var(--text-xs);
   }
 
   .error {
-    color: light-dark(#b91c1c, #f85149);
-    font-size: 13px;
+    color: var(--color-danger-token);
+    font-size: var(--text-sm);
   }
 </style>

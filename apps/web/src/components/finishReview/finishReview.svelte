@@ -107,63 +107,66 @@
 </div>
 
 <style>
+  @reference "#app.css";
+
   .finish-review {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: --spacing(3);
   }
 
   .done {
-    color: light-dark(#15803d, #3fb950);
-    font-size: 13px;
+    color: var(--color-success-token);
+    font-size: var(--text-sm);
     white-space: nowrap;
 
     & a {
-      color: light-dark(#2563eb, #58a6ff);
+      color: var(--color-link-token);
     }
   }
 
   dialog {
-    width: min(480px, calc(100vw - 32px));
+    width: min(480px, calc(100vw - --spacing(8)));
     margin: auto;
-    padding: 24px;
-    border: 1px solid light-dark(#e2e8f0, #21262d);
-    border-radius: 12px;
-    background-color: light-dark(#ffffff, #1a1d24);
-    color: light-dark(#0f172a, #c9d1d9);
+    padding: --spacing(6);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-xl);
+    background-color: var(--color-card-token);
+    color: var(--color-on-card-token);
 
     &::backdrop {
-      background-color: rgb(0 0 0 / 0.5);
+      background-color: oklch(from var(--color-black) l c h / 0.5);
     }
   }
 
   .form {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: --spacing(4);
   }
 
   h2 {
-    font-size: 18px;
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
     font-weight: var(--font-weight-bold);
   }
 
   .muted {
-    color: light-dark(#475569, #8b949e);
-    font-size: 13px;
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
   }
 
   .summary {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
+    gap: --spacing(1.5);
+    font-size: var(--text-sm);
     font-weight: var(--font-weight-semibold);
 
     & textarea {
-      padding: 8px 12px;
-      border: 1px solid light-dark(#e2e8f0, #21262d);
-      border-radius: 8px;
+      padding: --spacing(2) --spacing(3);
+      border: 1px solid var(--color-card-border-token);
+      border-radius: var(--radius-lg);
       background-color: var(--color-inset-token);
       color: inherit;
       font: inherit;
@@ -175,7 +178,7 @@
   fieldset {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: --spacing(2) --spacing(4);
     border: 0;
     padding: 0;
   }
@@ -183,18 +186,18 @@
   .choice {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 13px;
+    gap: --spacing(1.5);
+    font-size: var(--text-sm);
   }
 
   .error {
-    color: light-dark(#b91c1c, #f85149);
-    font-size: 13px;
+    color: var(--color-danger-token);
+    font-size: var(--text-sm);
   }
 
   .actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: --spacing(2);
   }
 </style>

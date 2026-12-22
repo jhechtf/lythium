@@ -31,7 +31,7 @@
   import DiffLine from '#components/diffLine/diffLine.svelte';
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
   import ReviewThread from '#components/reviewThread/reviewThread.svelte';
-  import type { DiffToken } from '#lib/highlight/tokens.ts';
+  import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
   import {
     commentTarget,
     hunkTotals,
@@ -54,49 +54,28 @@
   const ranged = $derived(entry.startLine !== null && entry.endLine !== null);
   let open = $state((() => (entry.file?.changes ?? 0) <= LARGE_DIFF_LINES)());
 
-  const hunks = $derived(
-    open && entry.file
+  // One parse serves both the header totals (ranged, even while collapsed)
+  // and the rows (open). A collapsed whole-file card parses nothing.
+  const sliced = $derived(
+    (open || ranged) && entry.file
       ? sliceHunks(parsePatch(entry.file.patch), entry.startLine, entry.endLine)
       : [],
   );
+  const hunks = $derived(open ? sliced : []);
   const totals = $derived(
     ranged
-      ? hunkTotals(sliceHunks(parsePatch(entry.file?.patch), entry.startLine, entry.endLine))
+      ? hunkTotals(sliced)
       : { additions: entry.file?.additions ?? 0, deletions: entry.file?.deletions ?? 0 },
   );
 
   const placed = $derived(placeThreads(threads));
   const byRow = $derived(threadsForRows(placed, hunks.flatMap((h) => h.rows)));
 
-  /** One row's syntax tokens, filled in by the shared highlighter. */
-  class RowTokens {
-    value = $state.raw<DiffToken[] | undefined>();
-  }
-  const tokens = $derived(hunks.map((hunk) => hunk.rows.map(() => new RowTokens())));
-
   // Same highlighter as DiffCard; rows stay plain text until (and unless) it loads.
+  const tokens = $derived(rowTokenSlots(hunks));
   $effect(() => {
     if (hunks.length === 0 || !entry.file) return;
-    const filename = entry.file.filename;
-    const current = hunks;
-    const slots = tokens;
-    const controller = new AbortController();
-    import('#lib/highlight/highlighter.ts')
-      .then(({ getDiffHighlighter }) => getDiffHighlighter())
-      .then((highlighter) =>
-        highlighter.highlight(filename, current, {
-          signal: controller.signal,
-          onRows: (hunk, firstRow, rows) => {
-            rows.forEach((row, i) => {
-              slots[hunk][firstRow + i].value = row;
-            });
-          },
-        }),
-      )
-      .catch(() => {
-        // Leave the diff as plain text.
-      });
-    return () => controller.abort();
+    return highlightRows(entry.file.filename, hunks, tokens);
   });
 
   /** The line a new comment goes on, while its composer is open. */
@@ -221,12 +200,14 @@
 </details>
 
 <style>
+  @reference "#app.css";
+
   .group-file-card {
     overflow: clip;
-    border: 1px solid light-dark(#e2e8f0, #21262d);
-    border-radius: 12px;
-    background-color: light-dark(#ffffff, #1a1d24);
-    scroll-margin-top: 16px;
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-xl);
+    background-color: var(--color-card-token);
+    scroll-margin-top: --spacing(4);
   }
 
   summary {
@@ -238,9 +219,9 @@
     }
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
-      border-radius: 12px;
+      border-radius: var(--radius-xl);
     }
   }
 
@@ -250,7 +231,7 @@
     container-type: inline-size;
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
     }
   }
@@ -260,12 +241,13 @@
     min-width: 100%;
   }
 
+  /* Line height matches the diff rows; the left padding clears both gutters. */
   .hunk {
-    padding: 2px 8px 2px 104px;
-    background-color: light-dark(#f8fafc, #0f1115);
-    color: light-dark(#64748b, #8b949e);
+    padding: 2px --spacing(2) 2px --spacing(26);
+    background-color: var(--color-canvas-token);
+    color: var(--color-hunk-token);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 17px;
     white-space: pre;
   }
@@ -274,7 +256,7 @@
     position: relative;
   }
 
-  /* Sits over the start of the gutter; shown on hover or keyboard focus. */
+  /* Sits over the start of the gutter, one row tall; shown on hover or keyboard focus. */
   .add {
     position: absolute;
     top: 0;
@@ -282,21 +264,21 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
+    width: --spacing(4);
     height: 17px;
     padding: 0;
     border: 0;
-    border-radius: 3px;
-    background-color: light-dark(#2563eb, #1f6feb);
-    color: #ffffff;
-    font-size: 13px;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-focus-token);
+    color: var(--color-white);
+    font-size: var(--text-sm);
     font-weight: var(--font-weight-bold);
     line-height: 1;
     opacity: 0;
     cursor: pointer;
 
     &:focus-visible {
-      outline: 2px solid light-dark(#0f172a, #c9d1d9);
+      outline: 2px solid var(--color-on-card-token);
       outline-offset: 1px;
     }
   }
@@ -318,20 +300,20 @@
   .composer {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 16px;
-    background-color: light-dark(#ffffff, #1a1d24);
+    gap: --spacing(2);
+    padding: --spacing(4);
+    background-color: var(--color-card-token);
   }
 
   .note {
-    padding: 12px 16px;
-    color: light-dark(#475569, #8b949e);
-    font-size: 13px;
+    padding: --spacing(3) --spacing(4);
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
     overflow-wrap: anywhere;
   }
 
   .error {
-    color: light-dark(#b91c1c, #f85149);
-    font-size: 13px;
+    color: var(--color-danger-token);
+    font-size: var(--text-sm);
   }
 </style>

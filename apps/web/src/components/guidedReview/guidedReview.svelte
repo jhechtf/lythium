@@ -259,11 +259,13 @@
 {/if}
 
 <style>
+  @reference "#app.css";
+
   .loading {
     flex: 1 1 0;
-    padding: 24px;
-    color: light-dark(#475569, #8b949e);
-    font-size: 13px;
+    padding: --spacing(6);
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
   }
 
   .guided {
@@ -275,8 +277,8 @@
   .sidebar {
     flex-shrink: 0;
     width: 252px;
-    border-right: 1px solid light-dark(#e2e8f0, #21262d);
-    background-color: light-dark(#ffffff, #1a1d24);
+    border-right: 1px solid var(--color-card-border-token);
+    background-color: var(--color-card-token);
   }
 
   .sidebar-inner {
@@ -284,15 +286,15 @@
     top: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: --spacing(3);
     max-height: 100vh;
-    padding: 24px 16px;
+    padding: --spacing(6) --spacing(4);
     overflow-y: auto;
   }
 
   .label {
-    color: light-dark(#94a3b8, #8b949e);
-    font-size: 12px;
+    color: var(--color-subtle-token);
+    font-size: var(--text-xs);
     font-weight: var(--font-weight-bold);
     text-transform: uppercase;
   }
@@ -300,7 +302,7 @@
   .items {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: --spacing(1);
   }
 
   .all-files,
@@ -309,18 +311,19 @@
     padding: 0;
     border: 0;
     background: none;
-    color: light-dark(#2563eb, #58a6ff);
-    font-size: 13px;
+    color: var(--color-link-token);
+    font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
   }
 
+  /* Lines up with the text of the group items above it. */
   .all-files {
-    padding: 8px 15px 0;
+    padding: --spacing(2) 15px 0;
   }
 
   .retry {
-    margin-left: 4px;
+    margin-left: --spacing(1);
     color: inherit;
     text-decoration: underline;
   }
@@ -330,7 +333,7 @@
   }
 
   :is(.all-files, .back, .retry):focus-visible {
-    outline: 2px solid light-dark(#2563eb, #1f6feb);
+    outline: 2px solid var(--color-focus-token);
     outline-offset: 2px;
   }
 
@@ -338,25 +341,25 @@
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
-    gap: 24px;
+    gap: --spacing(6);
     min-width: 0;
-    padding: 32px;
-    background-color: light-dark(#f8fafc, #0f1115);
+    padding: --spacing(8);
+    background-color: var(--color-canvas-token);
     scroll-margin-top: 0;
   }
 
   .heading {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: --spacing(2);
   }
 
   .meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    color: light-dark(#475569, #8b949e);
-    font-size: 13px;
+    gap: --spacing(2);
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
 
     & span:first-child {
       font-weight: var(--font-weight-semibold);
@@ -365,24 +368,24 @@
   }
 
   .dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 2px;
+    width: --spacing(1);
+    height: --spacing(1);
+    border-radius: var(--radius-xs);
     background-color: currentColor;
   }
 
   h2 {
-    color: light-dark(#0f172a, #c9d1d9);
-    font-size: 28px;
+    color: var(--color-on-card-token);
+    font-size: var(--text-3xl);
     font-weight: var(--font-weight-bold);
-    line-height: 36px;
+    line-height: var(--text-3xl--line-height);
     overflow-wrap: anywhere;
   }
 
   .description,
   .empty {
-    color: light-dark(#475569, #8b949e);
-    font-size: 15px;
+    color: var(--color-muted-token);
+    font-size: var(--text-base);
     line-height: 1.4;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -391,13 +394,13 @@
   .cards {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: --spacing(6);
   }
 
   .footer {
     display: flex;
     justify-content: flex-end;
-    padding-top: 8px;
+    padding-top: --spacing(2);
   }
 
   .fallback {
@@ -407,9 +410,10 @@
     min-width: 0;
   }
 
+  /* Same background and side padding as the ReviewWorkspace below it. */
   .fallback-notice {
-    padding: 12px 20px 0;
-    background-color: light-dark(#f8fafc, #1a1d24);
+    padding: --spacing(3) --spacing(5) 0;
+    background-color: var(--color-workspace-token);
   }
 
   @media (max-width: 768px) {
@@ -420,7 +424,7 @@
     .sidebar {
       width: auto;
       border-right: 0;
-      border-bottom: 1px solid light-dark(#e2e8f0, #21262d);
+      border-bottom: 1px solid var(--color-card-border-token);
     }
 
     .sidebar-inner {
@@ -429,7 +433,7 @@
     }
 
     .main {
-      padding: 20px 16px;
+      padding: --spacing(5) --spacing(4);
     }
   }
 </style>

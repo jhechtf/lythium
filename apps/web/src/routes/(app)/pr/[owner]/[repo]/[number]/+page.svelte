@@ -111,6 +111,8 @@
 </div>
 
 <style>
+  @reference "#app.css";
+
   .page {
     --border: light-dark(#e2e8f0, #21262d);
     --muted: light-dark(#475569, #8b949e);
@@ -150,7 +152,7 @@
   .actions {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: --spacing(4);
   }
 
   h1 {

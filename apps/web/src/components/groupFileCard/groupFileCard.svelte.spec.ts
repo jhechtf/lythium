@@ -1,9 +1,12 @@
 import type { DiffFile, ReviewThread } from '@lythium/api/types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
-import GroupFileCard from './groupFileCard.svelte';
+import { parsePatch } from '#lib/review/patch.ts';
+import GroupFileCard, { LARGE_DIFF_LINES } from './groupFileCard.svelte';
+
+vi.mock('#lib/review/patch.ts', { spy: true });
 
 const file: DiffFile = {
   filename: 'src/a.ts',
@@ -64,7 +67,103 @@ const previousRow = (el: Element | null) =>
     ?.previousElementSibling?.textContent?.replace(/\s+/g, ' ')
     .trim();
 
+/** A file with two hunks: lines 2 and 21 of the new file change. */
+const twoHunks: DiffFile = {
+  filename: 'src/b.ts',
+  status: 'modified',
+  additions: 3,
+  deletions: 2,
+  changes: 5,
+  patch: [
+    '@@ -1,3 +1,3 @@',
+    ' one',
+    '-two',
+    '+TWO',
+    ' three',
+    '@@ -20,3 +20,4 @@',
+    ' twenty',
+    '-old',
+    '+new',
+    '+newer',
+    ' end',
+  ].join('\n'),
+};
+
+const header = () =>
+  document.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim();
+
 describe('GroupFileCard', () => {
+  beforeEach(() => {
+    vi.mocked(parsePatch).mockClear();
+  });
+
+  it('counts only the lines in its range, parsing the patch once', async () => {
+    await render(GroupFileCard, {
+      entry: {
+        key: 'b',
+        path: 'src/b.ts',
+        file: twoHunks,
+        startLine: 20,
+        endLine: 23,
+      },
+    });
+    await expect.element(page.getByText('newer')).toBeVisible();
+    expect(header()).toMatch(/\+2\b.*−1\b/);
+    expect(document.body.textContent).not.toContain('TWO');
+    expect(parsePatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps range totals in the header of a collapsed card', async () => {
+    const big = { ...twoHunks, changes: LARGE_DIFF_LINES + 1 };
+    await render(GroupFileCard, {
+      entry: {
+        key: 'b',
+        path: 'src/b.ts',
+        file: big,
+        startLine: 1,
+        endLine: 3,
+      },
+    });
+    await expect.element(page.getByText('src/b.ts')).toBeVisible();
+    expect(document.querySelector('details')?.open).toBe(false);
+    expect(header()).toMatch(/\+1\b.*−1\b/);
+    expect(document.querySelector('.lines')).toBeNull();
+  });
+
+  it("uses the file's own counts and skips parsing for a collapsed whole file", async () => {
+    const big = { ...twoHunks, changes: LARGE_DIFF_LINES + 1 };
+    await render(GroupFileCard, {
+      entry: {
+        key: 'b',
+        path: 'src/b.ts',
+        file: big,
+        startLine: null,
+        endLine: null,
+      },
+    });
+    await expect.element(page.getByText('src/b.ts')).toBeVisible();
+    expect(header()).toMatch(/\+3\b.*−2\b/);
+    expect(parsePatch).not.toHaveBeenCalled();
+  });
+
+  it('shows zero totals for a range of a file missing from the diff', async () => {
+    await render(GroupFileCard, {
+      entry: {
+        key: 'c',
+        path: 'src/c.ts',
+        file: null,
+        startLine: 1,
+        endLine: 5,
+      },
+    });
+    await expect
+      .element(
+        page.getByText("This file isn't in the pull request's current diff."),
+      )
+      .toBeVisible();
+    expect(header()).toMatch(/\+0\b.*−0\b/);
+  });
+
   it('puts each thread under the line and side it is on', async () => {
     await render(GroupFileCard, {
       entry,
