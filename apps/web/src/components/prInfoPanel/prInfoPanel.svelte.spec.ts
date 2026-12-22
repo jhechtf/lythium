@@ -64,6 +64,23 @@ const show = (
 
 const text = (value: string) => page.getByText(value, { exact: true });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+const pending = () => {
+  const pr = deferred<PRDetailsResponse | null>();
+  const ci = deferred<PRChecksResponse | null>();
+  render(PrInfoPanel, { details: pr.promise, checks: ci.promise });
+  return { pr, ci };
+};
+
+const skeletons = () => document.querySelectorAll('aside .skeleton');
+
 // The panel is hidden on narrow screens.
 beforeEach(() => page.viewport(1280, 800));
 
@@ -101,6 +118,54 @@ describe('PrInfoPanel', () => {
     await show(null, checks);
     await expect.element(text('PR info could not be loaded.')).toBeVisible();
     await expect.element(text('CI failed')).toBeVisible();
+  });
+
+  it('shows skeletons with loading text while both halves load', async () => {
+    pending();
+    await expect.element(text('Loading PR info…')).toBeInTheDocument();
+    await expect.element(text('Loading checks…')).toBeInTheDocument();
+    const statuses = page.getByRole('status').elements();
+    expect(statuses.map((el) => el.textContent)).toEqual([
+      'Loading PR info…',
+      'Loading checks…',
+    ]);
+    expect(skeletons().length).toBeGreaterThan(0);
+    for (const bar of skeletons()) {
+      expect(bar.closest('[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(document.body.textContent).not.toContain('could not be loaded');
+  });
+
+  it('shows each half as soon as it resolves', async () => {
+    const { pr, ci } = pending();
+    ci.resolve(checks);
+    await expect.element(text('CI failed')).toBeVisible();
+    await expect.element(text('Loading PR info…')).toBeInTheDocument();
+    await expect.element(text('Loading checks…')).not.toBeInTheDocument();
+
+    pr.resolve(details);
+    await expect.element(text('hubot')).toBeVisible();
+    await expect.element(text('Loading PR info…')).not.toBeInTheDocument();
+    expect(skeletons()).toHaveLength(0);
+  });
+
+  it('says when either half fails, without leaving skeletons behind', async () => {
+    const { pr, ci } = pending();
+    pr.resolve(null);
+    await expect.element(text('PR info could not be loaded.')).toBeVisible();
+    await expect.element(text('Loading checks…')).toBeInTheDocument();
+    ci.resolve(null);
+    await expect.element(text('Checks could not be loaded.')).toBeVisible();
+    expect(skeletons()).toHaveLength(0);
+  });
+
+  it('collapses and expands while loading', async () => {
+    const { pr } = pending();
+    await page.getByRole('button', { name: 'Collapse PR info' }).click();
+    await expect.element(text('Loading PR info…')).not.toBeInTheDocument();
+    pr.resolve(details);
+    await page.getByRole('button', { name: 'PR info' }).click();
+    await expect.element(text('hubot')).toBeVisible();
   });
 
   it('collapses and expands', async () => {
