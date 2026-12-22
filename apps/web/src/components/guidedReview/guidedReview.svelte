@@ -1,0 +1,443 @@
+<script lang="ts" module>
+  import type { DiffFile } from '@lythium/api/types';
+  import type { ReviewWorkspaceProps } from '#components/reviewWorkspace/reviewWorkspace.svelte';
+  import type { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
+
+  export type GuidedReviewProps = {
+    /** Every file the PR changes. */
+    files: DiffFile[];
+    review: GuidedReviewState;
+    /** Viewed marks for the all-files view; see ReviewWorkspace. */
+    viewed?: ReviewWorkspaceProps['viewed'];
+    viewedNotice?: ReviewWorkspaceProps['viewedNotice'];
+  };
+
+  const UNASSIGNED = 'unassigned';
+</script>
+
+<script lang="ts">
+  import { tick } from 'svelte';
+  import Alert from '#components/alert/alert.svelte';
+  import Button from '#components/button/button.svelte';
+  import GroupFileCard from '#components/groupFileCard/groupFileCard.svelte';
+  import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
+  import SidebarItem from '#components/sidebarItem/sidebarItem.svelte';
+  import {
+    firstGroupToReview,
+    groupEntries,
+    groupStatus,
+    nextGroupToReview,
+    orderedGroups,
+    unassignedEntries,
+  } from '#lib/review/guided.ts';
+
+  let { files, review, viewed, viewedNotice }: GuidedReviewProps = $props();
+
+  /** `files` shows the file-tree view even when the PR has groups. */
+  let view = $state<'groups' | 'files'>('groups');
+  let picked = $state<number | typeof UNASSIGNED | null>(null);
+  let groupsAlertClosed = $state(false);
+  let main: HTMLElement | undefined = $state();
+
+  const data = $derived(
+    review.groups.state === 'ready' ? review.groups.data : null,
+  );
+  const groups = $derived(data ? orderedGroups(data.groups) : []);
+  const unassigned = $derived(
+    data ? unassignedEntries(data.unassigned, files) : [],
+  );
+  const reviewedIds = $derived(review.reviewedIds);
+
+  const selected = $derived.by(() => {
+    if (picked === UNASSIGNED && unassigned.length > 0) return UNASSIGNED;
+    const group =
+      groups.find((g) => g.id === picked) ??
+      firstGroupToReview(groups, reviewedIds);
+    return group?.id ?? null;
+  });
+  const group = $derived(groups.find((g) => g.id === selected) ?? null);
+  const entries = $derived(
+    group ? groupEntries(group.files, files) : unassigned,
+  );
+  const reviewed = $derived(group ? reviewedIds.includes(group.id) : false);
+
+  const threadsByPath = $derived(
+    new Map(
+      review.comments.state === 'ready'
+        ? review.comments.data.files.map((f) => [f.path, f.threads])
+        : [],
+    ),
+  );
+  /** Outdated threads show once per file, in its first card. */
+  const firstForPath = $derived.by(() => {
+    const seen = new Map<string, string>();
+    for (const e of entries) if (!seen.has(e.path)) seen.set(e.path, e.key);
+    return seen;
+  });
+
+  const canWrite = $derived(!review.stale);
+
+  async function show(id: number | typeof UNASSIGNED) {
+    picked = id;
+    await tick();
+    main?.scrollIntoView({ block: 'start' });
+  }
+
+  async function toggleReviewed() {
+    if (!group) return;
+    const id = group.id;
+    const mark = !reviewed;
+    const saved = await review.setReviewed(id, mark);
+    if (saved && mark) {
+      const next = nextGroupToReview(groups, id, review.reviewedIds);
+      if (next) await show(next.id);
+    }
+  }
+
+  const plural = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
+</script>
+
+{#snippet retry(label: string, run: () => unknown)}
+  <button type="button" class="custom retry" onclick={() => run()}>{label}</button>
+{/snippet}
+
+{#snippet notices()}
+  {#if review.stale}
+    <Alert variant="warning">
+      This pull request has new commits since the page loaded. Reload to review
+      them; marking groups and new comments are paused until then.
+    </Alert>
+  {/if}
+  {#if review.progress.state === 'error'}
+    <Alert variant="warning">
+      Your review progress couldn't be loaded: {review.progress.error.message}.
+      {@render retry('Try again', () => review.loadProgress())}
+    </Alert>
+  {/if}
+  {#if review.comments.state === 'error'}
+    <Alert variant="warning">
+      Review comments couldn't be loaded: {review.comments.error.message}.
+      {@render retry('Try again', () => review.loadComments())}
+    </Alert>
+  {/if}
+  {#if review.markError}
+    <Alert
+      onclose={() => {
+        review.markError = null;
+      }}
+    >
+      The review mark wasn't saved: {review.markError}
+    </Alert>
+  {/if}
+{/snippet}
+
+{#if review.groups.state === 'loading'}
+  <div class="loading" role="status">Loading review groups…</div>
+{:else if groups.length > 0 && view === 'groups'}
+  <!-- Figma "main-split-layout" (node 13:4): group sidebar and the open group. -->
+  <div class="guided">
+    <nav class="sidebar" aria-label="Review groups">
+      <div class="sidebar-inner">
+        <p class="label">Review groups</p>
+        <ol class="items">
+          {#each groups as g (g.id)}
+            <li>
+              <SidebarItem
+                label={g.name}
+                count={g.files.length}
+                status={groupStatus(g.id, selected === UNASSIGNED ? null : selected, reviewedIds)}
+                onclick={() => show(g.id)}
+              />
+            </li>
+          {/each}
+          {#if unassigned.length > 0}
+            <li>
+              <SidebarItem
+                label="Unassigned changes"
+                count={unassigned.length}
+                status={selected === UNASSIGNED ? 'current' : 'pending'}
+                onclick={() => show(UNASSIGNED)}
+              />
+            </li>
+          {/if}
+        </ol>
+        <button
+          type="button"
+          class="custom all-files"
+          onclick={() => {
+            view = 'files';
+          }}
+        >
+          Show all files
+        </button>
+      </div>
+    </nav>
+
+    <section class="main" bind:this={main} aria-labelledby="group-title">
+      {@render notices()}
+      <header class="heading">
+        <p class="meta">
+          {#if group}
+            <span>Group {groups.indexOf(group) + 1} of {groups.length}</span>
+          {:else}
+            <span>Not in a group</span>
+          {/if}
+          <span class="dot" aria-hidden="true"></span>
+          <span>
+            {plural(entries.length, 'file', 'files')} in this {group ? 'group' : 'list'}
+          </span>
+        </p>
+        <h2 id="group-title">{group ? group.name : 'Unassigned changes'}</h2>
+        {#if group?.description}
+          <p class="description">{group.description}</p>
+        {:else if !group}
+          <p class="description">Changed files that no review group covers.</p>
+        {/if}
+      </header>
+
+      <div class="cards">
+        {#each entries as entry (entry.key)}
+          <GroupFileCard
+            {entry}
+            threads={threadsByPath.get(entry.path) ?? []}
+            showOutdated={firstForPath.get(entry.path) === entry.key}
+            oncomment={canWrite ? (req) => review.addComment(req) : undefined}
+            onreply={canWrite ? (id, body) => review.reply(id, body) : undefined}
+          />
+        {:else}
+          <p class="empty">This group has no files.</p>
+        {/each}
+      </div>
+
+      {#if group}
+        <footer class="footer">
+          <Button
+            variant="action"
+            disabled={!canWrite || review.savingGroup !== null}
+            onclick={toggleReviewed}
+          >
+            {review.savingGroup === group.id
+              ? 'Saving…'
+              : reviewed
+                ? 'Mark Group as Not Reviewed'
+                : 'Mark Group as Reviewed'}
+          </Button>
+        </footer>
+      {/if}
+    </section>
+  </div>
+{:else}
+  <div class="fallback">
+    {#if review.groups.state === 'error' && !groupsAlertClosed}
+      <div class="fallback-notice">
+        <Alert
+          variant="warning"
+          onclose={() => {
+            groupsAlertClosed = true;
+          }}
+        >
+          Review groups couldn't be loaded: {review.groups.error.message}. Showing
+          all files instead.
+          {@render retry('Try again', () => {
+            groupsAlertClosed = false;
+            return review.loadGroups();
+          })}
+        </Alert>
+      </div>
+    {:else if groups.length > 0}
+      <div class="fallback-notice">
+        <button
+          type="button"
+          class="custom back"
+          onclick={() => {
+            view = 'groups';
+          }}
+        >
+          ← Back to review groups
+        </button>
+      </div>
+    {/if}
+    <ReviewWorkspace {files} {viewed} {viewedNotice} />
+  </div>
+{/if}
+
+<style>
+  @reference "#app.css";
+
+  .loading {
+    flex: 1 1 0;
+    padding: --spacing(6);
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
+  }
+
+  .guided {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .sidebar {
+    flex-shrink: 0;
+    width: 252px;
+    border-right: 1px solid var(--color-card-border-token);
+    background-color: var(--color-card-token);
+  }
+
+  .sidebar-inner {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(3);
+    max-height: 100vh;
+    padding: --spacing(6) --spacing(4);
+    overflow-y: auto;
+  }
+
+  .label {
+    color: var(--color-subtle-token);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-bold);
+    text-transform: uppercase;
+  }
+
+  .items {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(1);
+  }
+
+  .all-files,
+  .back,
+  .retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-link-token);
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* Lines up with the text of the group items above it. */
+  .all-files {
+    padding: --spacing(2) 15px 0;
+  }
+
+  .retry {
+    margin-left: --spacing(1);
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  :is(.all-files, .back, .retry):hover {
+    text-decoration: underline;
+  }
+
+  :is(.all-files, .back, .retry):focus-visible {
+    outline: 2px solid var(--color-focus-token);
+    outline-offset: 2px;
+  }
+
+  .main {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: --spacing(6);
+    min-width: 0;
+    padding: --spacing(8);
+    background-color: var(--color-canvas-token);
+    scroll-margin-top: 0;
+  }
+
+  .heading {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(2);
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: --spacing(2);
+    color: var(--color-muted-token);
+    font-size: var(--text-sm);
+
+    & span:first-child {
+      font-weight: var(--font-weight-semibold);
+      text-transform: uppercase;
+    }
+  }
+
+  .dot {
+    width: --spacing(1);
+    height: --spacing(1);
+    border-radius: var(--radius-xs);
+    background-color: currentColor;
+  }
+
+  h2 {
+    color: var(--color-on-card-token);
+    font-size: var(--text-3xl);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--text-3xl--line-height);
+    overflow-wrap: anywhere;
+  }
+
+  .description,
+  .empty {
+    color: var(--color-muted-token);
+    font-size: var(--text-base);
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .cards {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(6);
+  }
+
+  .footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: --spacing(2);
+  }
+
+  .fallback {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* Same background and side padding as the ReviewWorkspace below it. */
+  .fallback-notice {
+    padding: --spacing(3) --spacing(5) 0;
+    background-color: var(--color-workspace-token);
+  }
+
+  @media (max-width: 768px) {
+    .guided {
+      flex-direction: column;
+    }
+
+    .sidebar {
+      width: auto;
+      border-right: 0;
+      border-bottom: 1px solid var(--color-card-border-token);
+    }
+
+    .sidebar-inner {
+      position: static;
+      max-height: none;
+    }
+
+    .main {
+      padding: --spacing(5) --spacing(4);
+    }
+  }
+</style>

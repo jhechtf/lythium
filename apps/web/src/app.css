@@ -41,6 +41,25 @@ body {
   );
   /* Light keeps a transparent border so both themes share geometry. */
   --color-inset-border-token: light-dark(transparent, var(--color-zinc-800));
+
+  /* Review page surfaces and text. Dark values follow the review designs in Figma. */
+  /* Cards, dialogs and the group sidebar. */
+  --color-card-token: light-dark(var(--color-white), #1a1d24);
+  --color-card-border-token: light-dark(var(--color-slate-200), #21262d);
+  /* Behind the cards, and hunk headers inside them. */
+  --color-canvas-token: light-dark(var(--color-slate-50), #0f1115);
+  /* The all-files workspace (file tree and diff cards). */
+  --color-workspace-token: light-dark(var(--color-slate-50), #1a1d24);
+  /* Inline review threads under a diff line. */
+  --color-thread-token: light-dark(var(--color-white), #161b22);
+  --color-on-card-token: light-dark(var(--color-slate-900), #c9d1d9);
+  --color-muted-token: light-dark(var(--color-slate-600), #8b949e);
+  --color-subtle-token: light-dark(var(--color-slate-400), #8b949e);
+  --color-hunk-token: light-dark(var(--color-slate-500), #8b949e);
+  --color-focus-token: light-dark(var(--color-blue-600), #1f6feb);
+  --color-link-token: light-dark(var(--color-blue-600), #58a6ff);
+  --color-danger-token: light-dark(var(--color-red-700), #f85149);
+  --color-success-token: light-dark(var(--color-green-700), #3fb950);
 }
 
 @layer base {

@@ -1,6 +1,6 @@
 import type { StackItem } from '@lythium/api/types';
 import type { ComponentProps } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import Page from './+page.svelte';
@@ -48,13 +48,61 @@ const props = (number: number, stack: StackItem[], progress: Progress = null) =>
 
 const stack = [stackItem(7, 'parent.ts'), stackItem(8, 'child.ts')];
 
+/**
+ * The page's guided-review endpoints; `groups` decides which view shows.
+ * Saving a Viewed mark answers `viewedStatus`.
+ */
+function stubGuided(groups: unknown[] = [], viewedStatus = 204) {
+  const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/viewed')) {
+      return new Response(null, { status: viewedStatus });
+    }
+    if (url.endsWith('/groups')) {
+      return Response.json({
+        headSha: 'abc',
+        groups,
+        unassigned: [],
+        totalFiles: 1,
+      });
+    }
+    if (url.endsWith('/progress')) {
+      return Response.json({
+        headSha: 'abc',
+        groups: { total: groups.length, reviewed: 1, reviewedIds: [1] },
+        files: { total: 1, viewed: 0, viewedPaths: [] },
+      });
+    }
+    if (url.endsWith('/comments')) {
+      return Response.json({
+        headSha: 'abc',
+        files: [],
+        pendingReview: { id: 'PRR_1', commitId: 'abc', commentCount: 2 },
+        truncated: false,
+      });
+    }
+    return Response.json({ error: 'Not found' }, { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  return fetch;
+}
+
+beforeEach(() => {
+  stubGuided();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('review page', () => {
   it("shows the requested PR's files, not its parent's", async () => {
     await render(Page, props(8, stack));
     await expect
       .element(page.getByRole('heading', { level: 1 }))
       .toHaveTextContent('PR #8 - Change 8');
-    expect(document.getElementById('file-child.ts')).not.toBeNull();
+    await expect
+      .poll(() => document.getElementById('file-child.ts'))
+      .not.toBeNull();
     expect(document.getElementById('file-parent.ts')).toBeNull();
   });
 
@@ -86,16 +134,10 @@ describe('review page', () => {
   });
 
   describe('Viewed marks', () => {
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
     const box = () => page.getByRole('checkbox', { name: 'Viewed: child.ts' });
 
     it('starts files viewed at the displayed head collapsed and saves changes', async () => {
-      const fetch = vi
-        .spyOn(window, 'fetch')
-        .mockResolvedValue(new Response(null, { status: 204 }));
+      const fetch = stubGuided();
       await render(
         Page,
         props(8, stack, { headSha: 'ABC', viewedPaths: ['child.ts'] }),
@@ -115,10 +157,28 @@ describe('review page', () => {
       });
     });
 
-    it('reports a refused save instead of keeping the mark', async () => {
-      vi.spyOn(window, 'fetch').mockResolvedValue(
-        new Response(null, { status: 502 }),
+    it('keeps marks in the all-files view of a grouped PR', async () => {
+      stubGuided([
+        {
+          id: 1,
+          name: 'Child change',
+          description: null,
+          position: 0,
+          source: 'manual',
+          createdBy: null,
+          files: [{ path: 'child.ts', startLine: null, endLine: null }],
+        },
+      ]);
+      await render(
+        Page,
+        props(8, stack, { headSha: 'abc', viewedPaths: ['child.ts'] }),
       );
+      await page.getByRole('button', { name: 'Show all files' }).click();
+      await expect.element(box()).toBeChecked();
+    });
+
+    it('reports a refused save instead of keeping the mark', async () => {
+      stubGuided([], 502);
       await render(Page, props(8, stack, { headSha: 'abc', viewedPaths: [] }));
       await box().click();
       await expect
@@ -150,5 +210,45 @@ describe('review page', () => {
         (document.getElementById('file-child.ts') as HTMLDetailsElement).open,
       ).toBe(true);
     });
+  });
+
+  it("loads the PR's groups and shows progress and Finish Review in the top bar", async () => {
+    const fetch = stubGuided([
+      {
+        id: 1,
+        name: 'Child change',
+        description: null,
+        position: 0,
+        source: 'manual',
+        createdBy: null,
+        files: [{ path: 'child.ts', startLine: null, endLine: null }],
+      },
+      {
+        id: 2,
+        name: 'Follow-up',
+        description: null,
+        position: 1,
+        source: 'manual',
+        createdBy: null,
+        files: [],
+      },
+    ]);
+    await render(Page, props(8, stack));
+    expect(fetch).toHaveBeenCalledWith(
+      '/pr/acme/web/8/guided/groups',
+      expect.anything(),
+    );
+    await expect
+      .element(page.getByText('1 of 2 groups reviewed'))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'Follow-up' }))
+      .toBeVisible();
+    await page.getByRole('button', { name: 'Finish Review' }).click();
+    await expect
+      .element(
+        page.getByText('Your 2 pending comments will be published with it.'),
+      )
+      .toBeVisible();
   });
 });

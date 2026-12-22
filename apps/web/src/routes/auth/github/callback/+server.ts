@@ -4,6 +4,7 @@ import {
   completeLogin,
   cookieOptions,
   RETURN_COOKIE,
+  resolveRedirectUri,
   STATE_COOKIE,
   safeRedirectPath,
   TOKEN_COOKIE,
@@ -12,6 +13,7 @@ import { dev } from '$app/env';
 import {
   GITHUB_APP_CLIENT_ID,
   GITHUB_APP_CLIENT_SECRET,
+  GITHUB_OAUTH_ORIGINS,
 } from '$app/env/private';
 
 export const GET = async ({ url, cookies, fetch }) => {
@@ -22,11 +24,16 @@ export const GET = async ({ url, cookies, fetch }) => {
   cookies.delete(STATE_COOKIE, { path: COOKIE_PATH });
   cookies.delete(RETURN_COOKIE, { path: COOKIE_PATH });
 
+  // The exchange must repeat the authorize request's redirect_uri.
+  const callback = resolveRedirectUri(GITHUB_OAUTH_ORIGINS, url.origin);
+  if (!callback.ok) error(callback.status, callback.message);
+
   const result = await completeLogin({
     params: url.searchParams,
     stateCookie,
     clientId: GITHUB_APP_CLIENT_ID,
     clientSecret: GITHUB_APP_CLIENT_SECRET,
+    redirectUri: callback.redirectUri,
     fetch,
   });
 

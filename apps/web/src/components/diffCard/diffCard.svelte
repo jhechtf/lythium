@@ -22,6 +22,7 @@
 <script lang="ts">
   import DiffLine from '#components/diffLine/diffLine.svelte';
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
+  import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
   import { parsePatch } from '#lib/review/patch.ts';
 
   let {
@@ -42,6 +43,13 @@
 
   // Rows only exist while the card is open, so collapsed files cost nothing.
   const hunks = $derived(open ? parsePatch(file.patch) : []);
+
+  // Rows render as plain text first, then pick up syntax tokens as they load.
+  const tokens = $derived(rowTokenSlots(hunks));
+  $effect(() => {
+    if (hunks.length === 0) return;
+    return highlightRows(file.filename, hunks, tokens);
+  });
 
   const label = $derived(`Diff of ${file.filename}`);
 
@@ -99,7 +107,7 @@
           {#each hunks as hunk, index (index)}
             <div class="hunk">{hunk.header}</div>
             {#each hunk.rows as row, rowIndex (rowIndex)}
-              <DiffLine {...row} />
+              <DiffLine {...row} tokens={tokens[index][rowIndex].value} />
             {/each}
           {/each}
         </div>
