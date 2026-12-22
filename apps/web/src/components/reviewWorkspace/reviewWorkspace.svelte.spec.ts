@@ -79,6 +79,132 @@ describe('ReviewWorkspace', () => {
     expect(card('src/b.ts')?.open).toBe(true);
   });
 
+  describe('Files sidebar', () => {
+    const filesButton = () =>
+      page.getByRole('button', { name: 'Files', includeHidden: true });
+    // Also finds tree rows while the tree is hidden.
+    const mountedItem = (name: string) =>
+      page.getByRole('button', { name, exact: true, includeHidden: true });
+    const sidebar = () =>
+      document.querySelector('nav[aria-label="Changed files"]') as HTMLElement;
+    const workspace = () =>
+      document.querySelector('section.workspace') as HTMLElement;
+
+    it('starts open and controls the tree', async () => {
+      await render(ReviewWorkspace, { files });
+      await expect
+        .element(filesButton())
+        .toHaveAttribute('aria-expanded', 'true');
+      const id = filesButton().element().getAttribute('aria-controls');
+      expect(id).toBeTruthy();
+      const tree = document.getElementById(id as string);
+      expect(tree?.contains(treeItem('b.ts').element())).toBe(true);
+      await expect.element(treeItem('b.ts')).toBeVisible();
+    });
+
+    it('collapses and reopens from the keyboard', async () => {
+      await render(ReviewWorkspace, { files });
+      const id = filesButton().element().getAttribute('aria-controls');
+      (filesButton().element() as HTMLElement).focus();
+      await userEvent.keyboard('{Enter}');
+
+      await expect
+        .element(filesButton())
+        .toHaveAttribute('aria-expanded', 'false');
+      expect(filesButton().element().getAttribute('aria-controls')).toBe(id);
+      expect(document.activeElement).toBe(filesButton().element());
+      // Still mounted, but out of sight and out of the tab order.
+      await expect.element(mountedItem('b.ts')).toBeInTheDocument();
+      await expect.element(mountedItem('b.ts')).not.toBeVisible();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(
+        page.getByPlaceholder('Filter files...').element(),
+      );
+
+      (filesButton().element() as HTMLElement).focus();
+      await userEvent.keyboard(' ');
+      await expect
+        .element(filesButton())
+        .toHaveAttribute('aria-expanded', 'true');
+      await expect.element(treeItem('b.ts')).toBeVisible();
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(
+        page.getByPlaceholder('Filter files...').element(),
+      );
+    });
+
+    it('gives the diffs the width it frees', async () => {
+      await render(ReviewWorkspace, { files });
+      const before = workspace().getBoundingClientRect().width;
+      expect(sidebar().getBoundingClientRect().width).toBe(248);
+      await filesButton().click();
+      await expect
+        .element(filesButton())
+        .toHaveAttribute('aria-expanded', 'false');
+      const rail = sidebar().getBoundingClientRect().width;
+      expect(rail).toBeLessThan(120);
+      // Only the label and its reopen icon are left in the rail.
+      await expect.element(filesButton()).toHaveTextContent('Files');
+      expect(filesButton().element().querySelector('svg')).toBeVisible();
+      await expect.element(mountedItem('b.ts')).not.toBeVisible();
+      expect(workspace().getBoundingClientRect().width).toBeCloseTo(
+        before + 248 - rail,
+        0,
+      );
+    });
+
+    it('keeps folders, selection, filter, diffs and marks', async () => {
+      const save = vi.fn(async () => {});
+      await render(ReviewWorkspace, {
+        files: [...files, file('lib/c.ts')],
+        viewed: { paths: [], save },
+      });
+      await treeItem('b.ts').click();
+      await treeItem('lib').click();
+      await expect.element(treeItem('c.ts')).not.toBeInTheDocument();
+      summary('src/big.ts').click();
+      await expect.poll(() => card('src/big.ts')?.open).toBe(true);
+      await viewedBox('src/b.ts').click();
+      await expect.poll(() => card('src/b.ts')?.open).toBe(false);
+      const input = page.getByPlaceholder('Filter files...');
+      await input.fill('src');
+      await expect
+        .element(page.getByText('Showing 2 of 4 changed files.'))
+        .toBeVisible();
+
+      await filesButton().click();
+      await expect.element(mountedItem('b.ts')).not.toBeVisible();
+      await filesButton().click();
+
+      await expect.element(treeItem('b.ts')).toBeVisible();
+      await expect
+        .element(treeItem('b.ts'))
+        .toHaveAttribute('aria-current', 'true');
+      await expect.element(input).toHaveValue('src');
+      await expect
+        .element(page.getByText('Showing 2 of 4 changed files.'))
+        .toBeVisible();
+      expect(card('src/big.ts')?.open).toBe(true);
+      expect(card('src/b.ts')?.open).toBe(false);
+      await expect.element(viewedBox('src/b.ts')).toBeChecked();
+      expect(save).toHaveBeenCalledTimes(1);
+
+      await input.fill('');
+      await expect.element(treeItem('lib')).toBeVisible();
+      await expect.element(treeItem('c.ts')).not.toBeInTheDocument();
+    });
+
+    it('stays hidden on narrow screens', async () => {
+      await page.viewport(600, 800);
+      await render(ReviewWorkspace, { files });
+      await expect.element(filesButton()).not.toBeVisible();
+      expect(sidebar().getBoundingClientRect().width).toBe(0);
+      await expect
+        .element(page.getByText('Showing 3 of 3 changed files.'))
+        .toBeVisible();
+    });
+  });
+
   describe('compacted folders', () => {
     const nested = [
       file('src/lib/components/componentA/componentA.svelte'),

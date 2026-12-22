@@ -20,7 +20,7 @@
 </script>
 
 <script lang="ts">
-  import { SearchIcon } from 'lucide-svelte';
+  import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from 'lucide-svelte';
   import { Debounced } from 'runed';
   import { tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -37,6 +37,12 @@
   } from '#lib/review/fileTree.ts';
 
   let { files, viewed, viewedNotice }: ReviewWorkspaceProps = $props();
+
+  // The file tree can fold away to give the diffs its width. It stays mounted
+  // while hidden, so folders it closed are still closed when it comes back.
+  let filesOpen = $state(true);
+  const uid = $props.id();
+  const treeId = `${uid}-tree`;
 
   let query = $state('');
   // Filtering mounts and unmounts whole diffs, so wait for a pause in typing.
@@ -102,10 +108,25 @@
 
 <!-- Figma "Review layout" (node 21:482): file navigation and diff workspace. -->
 <div class="review">
-  <nav class="files" aria-label="Changed files">
+  <nav class={['files', { collapsed: !filesOpen }]} aria-label="Changed files">
     <div class="files-inner">
-      <p class="label">Files</p>
-      <ReviewFileTree nodes={tree} {selected} onselect={jumpTo} />
+      <button
+        type="button"
+        class="label"
+        aria-expanded={filesOpen}
+        aria-controls={treeId}
+        onclick={() => (filesOpen = !filesOpen)}
+      >
+        Files
+        {#if filesOpen}
+          <ChevronLeftIcon size={14} aria-hidden="true" />
+        {:else}
+          <ChevronRightIcon size={14} aria-hidden="true" />
+        {/if}
+      </button>
+      <div id={treeId} class="tree" hidden={!filesOpen}>
+        <ReviewFileTree nodes={tree} {selected} onselect={jumpTo} />
+      </div>
     </div>
   </nav>
 
@@ -194,6 +215,11 @@
     width: 248px;
     border-right: 1px solid var(--border);
     background-color: var(--surface);
+
+    /* Just the Files button, as a narrow rail. */
+    &.collapsed {
+      width: auto;
+    }
   }
 
   /* The tree stays in view, with its own scrollbar, while the diffs scroll. */
@@ -206,11 +232,36 @@
   }
 
   .label {
-    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    box-sizing: content-box;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
     color: light-dark(#94a3b8, #8b949e);
+    font: inherit;
     font-size: 12px;
     font-weight: var(--font-weight-bold);
     text-transform: uppercase;
+    cursor: pointer;
+
+    &:hover {
+      color: light-dark(#475569, #c9d1d9);
+    }
+
+    &:focus-visible {
+      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline-offset: 0;
+    }
+  }
+
+  .tree {
+    margin-top: 12px;
   }
 
   .workspace {
