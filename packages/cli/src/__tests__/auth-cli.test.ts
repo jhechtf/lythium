@@ -9,6 +9,18 @@ describe('ly auth login --with-token', () => {
     expect(result.status).toBe(1);
     expect(result.stdout + result.stderr).toContain('No token provided');
   });
+
+  it('rejects a token with a line break without echoing it', () => {
+    const { dir, ly } = createTempRepo();
+    const result = ly(
+      ['auth', 'login', '--with-token'],
+      'ghp_secret\nextra',
+      isolatedEnv(dir),
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain('invalid characters');
+    expect(result.stdout + result.stderr).not.toContain('ghp_secret');
+  });
 });
 
 describe('ly auth status', () => {

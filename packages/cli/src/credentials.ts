@@ -12,6 +12,8 @@ export interface PatCredential extends BaseCredential {
 
 export interface DeviceCredential extends BaseCredential {
   kind: 'device';
+  // The App that issued the token; renewal must use the same one.
+  clientId?: string;
   accessToken: string;
   expiresAt?: number;
   refreshToken?: string;

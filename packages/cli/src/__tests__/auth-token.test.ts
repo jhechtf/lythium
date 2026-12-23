@@ -103,4 +103,53 @@ describe('resolveToken', () => {
     );
     await expect(resolveToken(now)).rejects.toBeInstanceOf(LyError);
   });
+
+  it('uses the pair another process saved when it lost the refresh race', async () => {
+    stored.cred = device({ expiresAt: NOW - HOUR });
+    refreshMock.mockImplementationOnce(async () => {
+      // Another ly process rotates the pair while this refresh is in flight.
+      stored.cred = device({
+        accessToken: 'ghu_other',
+        refreshToken: 'ghr_other',
+      });
+      throw new DeviceFlowError('bad', 'bad_refresh_token');
+    });
+    await expect(resolveToken(now)).resolves.toBe('ghu_other');
+  });
+
+  it('does not restore a credential that was logged out during renewal', async () => {
+    stored.cred = device({ expiresAt: NOW - HOUR });
+    refreshMock.mockImplementationOnce(async () => {
+      stored.cred = undefined;
+      return { accessToken: 'ghu_new', refreshToken: 'ghr_new' };
+    });
+    await expect(resolveToken(now)).rejects.toThrow(/Not logged in/);
+    expect(stored.cred).toBeUndefined();
+  });
+
+  it('keeps a new login made during renewal', async () => {
+    stored.cred = device({ expiresAt: NOW - HOUR });
+    refreshMock.mockImplementationOnce(async () => {
+      stored.cred = {
+        provider: 'github',
+        host: 'github.com',
+        kind: 'pat',
+        token: 'ghp_new_login',
+      };
+      return { accessToken: 'ghu_new', refreshToken: 'ghr_new' };
+    });
+    await expect(resolveToken(now)).resolves.toBe('ghp_new_login');
+    expect(stored.cred).toMatchObject({ kind: 'pat', token: 'ghp_new_login' });
+  });
+
+  it('renews with the App that issued the token', async () => {
+    stored.cred = device({ expiresAt: NOW - HOUR, clientId: 'Iv1.dev' });
+    refreshMock.mockResolvedValueOnce({
+      accessToken: 'ghu_new',
+      refreshToken: 'ghr_new',
+    });
+    await resolveToken(now);
+    expect(refreshMock).toHaveBeenCalledWith('Iv1.dev', 'ghr_old', now);
+    expect(stored.cred).toMatchObject({ clientId: 'Iv1.dev' });
+  });
 });

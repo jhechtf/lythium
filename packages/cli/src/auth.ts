@@ -54,6 +54,14 @@ async function loginWithToken(): Promise<void> {
     cancel('No token provided.');
     process.exit(1);
   }
+  // Tokens are printable ASCII. Rejecting anything else up front keeps undici's
+  // header error (which echoes the value) from printing the token.
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    cancel(
+      'That token contains spaces, line breaks or other invalid characters.',
+    );
+    process.exit(1);
+  }
 
   process.stdout.write(pc.dim('Validating token... '));
   let login: string;
@@ -65,7 +73,7 @@ async function loginWithToken(): Promise<void> {
     cancel(
       e instanceof GithubUserError
         ? `Invalid token (HTTP ${e.status}). Check that it has the required scopes.`
-        : `Network error: ${(e as Error).message}`,
+        : 'Could not reach GitHub to validate the token.',
     );
     process.exit(1);
   }
@@ -104,6 +112,7 @@ async function loginWithDevice(): Promise<void> {
       provider: GITHUB_PROVIDER,
       host: GITHUB_HOST,
       kind: 'device',
+      clientId,
       ...tokens,
     });
     outro(pc.green(`Logged in as ${pc.bold(`@${login}`)}`));
@@ -181,7 +190,11 @@ auth
       return;
     }
     // Re-read: resolveToken may have renewed and saved a new expiry.
-    const cred = getCredential(GITHUB_PROVIDER, GITHUB_HOST) as Credential;
+    const cred = getCredential(GITHUB_PROVIDER, GITHUB_HOST);
+    if (!cred) {
+      console.log(pc.yellow('Not logged in. Run `ly auth login`.'));
+      return;
+    }
     const kind = pc.dim(`${GITHUB_HOST} · ${describeCredential(cred)}`);
 
     try {

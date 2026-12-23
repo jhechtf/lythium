@@ -121,7 +121,9 @@ export async function pollForToken(
   const deadline = now() + code.expiresIn * 1000;
 
   while (now() < deadline) {
-    await sleep(interval * 1000);
+    // Never sleep past the deadline, and don't poll once it has passed.
+    await sleep(Math.min(interval * 1000, deadline - now()));
+    if (now() >= deadline) break;
     const body = await postForm(`${OAUTH_BASE}/oauth/access_token`, {
       client_id: clientId,
       device_code: code.deviceCode,

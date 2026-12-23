@@ -13,6 +13,15 @@ interface GithubPRResponse {
   body?: string;
 }
 
+class GithubApiError extends Error {
+  constructor(
+    readonly status: number,
+    text: string,
+  ) {
+    super(`GitHub API error ${status}: ${text}`);
+  }
+}
+
 async function githubRequest(
   method: string,
   path: string,
@@ -32,8 +41,7 @@ async function githubRequest(
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`GitHub API error ${res.status}: ${text}`);
+    throw new GithubApiError(res.status, await res.text());
   }
 
   return res.json();
@@ -108,6 +116,24 @@ program
           `Submitting ${branches.length} branch(es) to ${owner}/${repo}...`,
         ),
       );
+
+      // Check API access before pushing, so a missing App install can't leave
+      // branches pushed without their PRs.
+      try {
+        await githubRequest('GET', `/repos/${owner}/${repo}`, token);
+      } catch (e) {
+        if (e instanceof GithubApiError && e.status === 404) {
+          console.error(
+            pc.red(
+              `Lythium can't access ${owner}/${repo} on GitHub. Install the Lythium GitHub App on it\n` +
+                '(or grant it access to this repository), or log in with `ly auth login --with-token`.',
+            ),
+          );
+        } else {
+          console.error(pc.red((e as Error).message));
+        }
+        process.exit(1);
+      }
 
       // Phase 1: push + create/update all PRs so every PR number is known before
       // we build stack sections. Track the base body (user content, no stack section)

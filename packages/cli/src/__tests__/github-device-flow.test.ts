@@ -142,7 +142,8 @@ describe('pollForToken', () => {
 
     expect(err).toBeInstanceOf(DeviceFlowError);
     expect(err.code).toBe('expired_token');
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Polls at 5s and 10s; the 12s deadline ends it before a third poll.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 
