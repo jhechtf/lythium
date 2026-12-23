@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { createTempRepo, isolatedEnv } from './helpers/repo.ts';
+
+describe('ly auth login --with-token', () => {
+  it('reads the token from piped stdin, not a prompt', () => {
+    const { dir, ly } = createTempRepo();
+    // Piped, empty stdin: no TTY, so no prompt; it fails before any network call.
+    const result = ly(['auth', 'login', '--with-token'], '', isolatedEnv(dir));
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain('No token provided');
+  });
+});
+
+describe('ly auth status', () => {
+  it('reports not logged in with no stored credential', () => {
+    const { dir, ly } = createTempRepo();
+    const result = ly(['auth', 'status'], undefined, isolatedEnv(dir));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Not logged in');
+  });
+});

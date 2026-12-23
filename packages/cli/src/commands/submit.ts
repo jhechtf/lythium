@@ -2,7 +2,7 @@ import { outro } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
 import { fetch as undiciFetch } from 'undici';
-import { getToken } from '../credentials.ts';
+import { resolveToken } from '../auth-token.ts';
 import { currentBranch, getRemoteUrl, parseOwnerRepo, push } from '../git.ts';
 import { buildStackSection, getStack, stripStackSection } from '../stack.ts';
 import { LyError, type LyStore, load, save } from '../store.ts';
@@ -61,13 +61,11 @@ program
         process.exit(1);
       }
 
-      const token = getToken();
-      if (!token) {
-        console.error(
-          pc.red(
-            'Not logged in. Run `ly auth login` to authenticate with GitHub.',
-          ),
-        );
+      let token: string;
+      try {
+        token = await resolveToken();
+      } catch (e) {
+        console.error(pc.red(e instanceof LyError ? e.message : String(e)));
         process.exit(1);
       }
 

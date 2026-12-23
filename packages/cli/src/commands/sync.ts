@@ -2,7 +2,7 @@ import { isCancel, multiselect, outro } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
 import { fetch as undiciFetch } from 'undici';
-import { getToken } from '../credentials.ts';
+import { resolveToken } from '../auth-token.ts';
 import {
   checkout,
   currentBranch,
@@ -198,13 +198,11 @@ program
     let store: LyStore;
 
     if (opts.rebuild) {
-      const token = getToken();
-      if (!token) {
-        console.error(
-          pc.red(
-            'Not logged in. Run `ly auth login` to authenticate with GitHub.',
-          ),
-        );
+      let token: string;
+      try {
+        token = await resolveToken();
+      } catch (e) {
+        console.error(pc.red(e instanceof LyError ? e.message : String(e)));
         process.exit(1);
       }
 
