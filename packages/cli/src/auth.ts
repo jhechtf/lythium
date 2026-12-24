@@ -1,7 +1,7 @@
 import { cancel, intro, isCancel, outro, password } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
-import { resolveToken } from './auth-token.ts';
+import { resolveAuth } from './auth-token.ts';
 import {
   type Credential,
   deleteCredential,
@@ -182,17 +182,14 @@ auth
       return;
     }
 
+    // Describe the credential the token came from (after any renewal), not a
+    // fresh read another process may have changed since.
     let token: string;
+    let cred: Credential;
     try {
-      token = await resolveToken();
+      ({ token, credential: cred } = await resolveAuth());
     } catch (e) {
       console.log(pc.red(e instanceof LyError ? e.message : String(e)));
-      return;
-    }
-    // Re-read: resolveToken may have renewed and saved a new expiry.
-    const cred = getCredential(GITHUB_PROVIDER, GITHUB_HOST);
-    if (!cred) {
-      console.log(pc.yellow('Not logged in. Run `ly auth login`.'));
       return;
     }
     const kind = pc.dim(`${GITHUB_HOST} · ${describeCredential(cred)}`);

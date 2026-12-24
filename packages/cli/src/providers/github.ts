@@ -5,8 +5,12 @@ import { fetch } from 'undici';
 export const GITHUB_PROVIDER = 'github';
 export const GITHUB_HOST = 'github.com';
 const OAUTH_BASE = `https://${GITHUB_HOST}/login`;
-export const GITHUB_API = 'https://api.github.com';
 const USER_AGENT = 'lythium-cli';
+
+/** REST API base. `LY_GITHUB_API_URL` overrides it (tests, a local stub). */
+export function githubApi(): string {
+  return process.env.LY_GITHUB_API_URL || 'https://api.github.com';
+}
 
 // The GitHub App's public client ID (not a secret). Override for a dev App.
 const DEFAULT_CLIENT_ID = 'Iv23lim0wpS4ANJFNXBH';
@@ -183,14 +187,89 @@ export class GithubUserError extends Error {
   }
 }
 
-export async function fetchUser(token: string): Promise<{ login: string }> {
-  const res = await fetch(`${GITHUB_API}/user`, {
+async function apiGet(path: string, token: string) {
+  return fetch(`${githubApi()}${path}`, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': USER_AGENT,
     },
   });
+}
+
+export async function fetchUser(token: string): Promise<{ login: string }> {
+  const res = await apiGet('/user', token);
   if (!res.ok) throw new GithubUserError(res.status);
   return (await res.json()) as { login: string };
+}
+
+interface Installation {
+  id: number;
+  account: { login: string } | null;
+  repository_selection: 'all' | 'selected';
+  permissions: Record<string, string>;
+}
+
+/** Whether the App behind a device-flow token can open PRs on `owner/repo`. */
+export type AppAccess = 'ok' | 'not_installed' | 'no_pr_permission';
+
+async function getJson<T>(path: string, token: string): Promise<T> {
+  const res = await apiGet(path, token);
+  if (!res.ok) throw new GithubUserError(res.status);
+  return (await res.json()) as T;
+}
+
+/**
+ * A device-flow token can read public repos the App isn't installed on, so a
+ * plain `GET /repos/...` can't tell whether a PR can be opened. Look at the
+ * installations the token can use instead.
+ */
+export async function appAccess(
+  token: string,
+  owner: string,
+  repo: string,
+): Promise<AppAccess> {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+  const installation = await findPaged<Installation>(
+    token,
+    '/user/installations',
+    'installations',
+    (i) => i.account !== null && same(i.account.login, owner),
+  );
+  if (!installation) return 'not_installed';
+  if (installation.permissions.pull_requests !== 'write') {
+    return 'no_pr_permission';
+  }
+  if (installation.repository_selection === 'all') return 'ok';
+
+  const fullName = `${owner}/${repo}`;
+  const found = await findPaged<{ full_name: string }>(
+    token,
+    `/user/installations/${installation.id}/repositories`,
+    'repositories',
+    (r) => same(r.full_name, fullName),
+  );
+  return found ? 'ok' : 'not_installed';
+}
+
+const PER_PAGE = 100;
+
+async function findPaged<T>(
+  token: string,
+  path: string,
+  key: string,
+  match: (item: T) => boolean,
+): Promise<T | undefined> {
+  for (let page = 1; ; page++) {
+    const body = await getJson<Record<string, unknown>>(
+      `${path}?per_page=${PER_PAGE}&page=${page}`,
+      token,
+    );
+    const items = (body[key] ?? []) as T[];
+    const hit = items.find(match);
+    if (hit) return hit;
+    if (items.length < PER_PAGE) return undefined;
+  }
 }

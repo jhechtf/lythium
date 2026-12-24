@@ -18,7 +18,7 @@ vi.mock('../providers/github.ts', async (orig) => ({
   refreshAccessToken: refreshMock,
 }));
 
-import { resolveToken } from '../auth-token.ts';
+import { resolveAuth, resolveToken } from '../auth-token.ts';
 import { DeviceFlowError } from '../providers/github.ts';
 import { LyError } from '../store.ts';
 
@@ -151,5 +151,48 @@ describe('resolveToken', () => {
     await resolveToken(now);
     expect(refreshMock).toHaveBeenCalledWith('Iv1.dev', 'ghr_old', now);
     expect(stored.cred).toMatchObject({ clientId: 'Iv1.dev' });
+  });
+});
+
+describe('resolveAuth', () => {
+  it('pairs the token with the credential it came from', async () => {
+    stored.cred = device();
+    await expect(resolveAuth(now)).resolves.toEqual({
+      token: 'ghu_old',
+      credential: device(),
+    });
+  });
+
+  it('returns the renewed credential, not the one it started from', async () => {
+    stored.cred = device({ expiresAt: NOW + 60_000 });
+    refreshMock.mockResolvedValueOnce({
+      accessToken: 'ghu_new',
+      expiresAt: NOW + 8 * HOUR,
+      refreshToken: 'ghr_new',
+    });
+    const { token, credential } = await resolveAuth(now);
+    expect(token).toBe('ghu_new');
+    expect(credential).toMatchObject({
+      accessToken: 'ghu_new',
+      expiresAt: NOW + 8 * HOUR,
+    });
+  });
+
+  it('returns the credential a new login saved during renewal', async () => {
+    stored.cred = device({ expiresAt: NOW - HOUR });
+    const pat: Credential = {
+      provider: 'github',
+      host: 'github.com',
+      kind: 'pat',
+      token: 'ghp_new_login',
+    };
+    refreshMock.mockImplementationOnce(async () => {
+      stored.cred = pat;
+      return { accessToken: 'ghu_new', refreshToken: 'ghr_new' };
+    });
+    await expect(resolveAuth(now)).resolves.toEqual({
+      token: 'ghp_new_login',
+      credential: pat,
+    });
   });
 });

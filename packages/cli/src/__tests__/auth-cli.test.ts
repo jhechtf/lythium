@@ -21,6 +21,19 @@ describe('ly auth login --with-token', () => {
     expect(result.stdout + result.stderr).toContain('invalid characters');
     expect(result.stdout + result.stderr).not.toContain('ghp_secret');
   });
+
+  it('does not echo the token when validation cannot reach GitHub', () => {
+    const { dir, ly } = createTempRepo();
+    // Nothing listens on port 9, so fetchUser fails without any real network.
+    const env = {
+      ...isolatedEnv(dir),
+      LY_GITHUB_API_URL: 'http://127.0.0.1:9',
+    };
+    const result = ly(['auth', 'login', '--with-token'], 'ghp_secret', env);
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain('Could not reach GitHub');
+    expect(result.stdout + result.stderr).not.toContain('ghp_secret');
+  });
 });
 
 describe('ly auth status', () => {

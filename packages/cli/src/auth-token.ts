@@ -57,19 +57,25 @@ export function needsLogin(cred: Credential, now = Date.now()): boolean {
   );
 }
 
+/** A usable token and the stored credential it belongs to. */
+export interface ResolvedAuth {
+  token: string;
+  credential: Credential;
+}
+
 /** After the stored credential changed under us, use whatever is there now. */
-function useCurrent(cred: DeviceCredential, now: number): string {
+function useCurrent(cred: DeviceCredential, now: number): ResolvedAuth {
   const latest = getCredential(cred.provider, cred.host);
   if (!latest) throw new LyError(`Not logged in. ${LOGIN_HINT}`);
   const token = usableToken(latest, now);
   if (token === undefined) throw expired();
-  return token;
+  return { token, credential: latest };
 }
 
 async function renew(
   cred: DeviceCredential,
   now: () => number,
-): Promise<string> {
+): Promise<ResolvedAuth> {
   const clientId = cred.clientId ?? githubClientId();
   if (!clientId || !cred.refreshToken) throw expired();
 
@@ -91,19 +97,30 @@ async function renew(
     return useCurrent(cred, now());
   }
   // GitHub rotates the refresh token too; save the new pair together.
-  setCredential({ ...cred, clientId, ...tokens });
-  return tokens.accessToken;
+  const renewed: DeviceCredential = { ...cred, clientId, ...tokens };
+  setCredential(renewed);
+  return { token: tokens.accessToken, credential: renewed };
+}
+
+/**
+ * A usable GitHub token and the credential it came from, renewing a
+ * device-flow token if it is about to expire.
+ */
+export async function resolveAuth(
+  now: () => number = Date.now,
+): Promise<ResolvedAuth> {
+  const cred = getCredential(GITHUB_PROVIDER, GITHUB_HOST);
+  if (!cred) throw new LyError(`Not logged in. ${LOGIN_HINT}`);
+
+  const token = usableToken(cred, now());
+  if (token !== undefined) return { token, credential: cred };
+  if (cred.kind === 'pat' || needsLogin(cred, now())) throw expired();
+  return renew(cred, now);
 }
 
 /** Returns a usable GitHub token, renewing a device-flow token if it is about to expire. */
 export async function resolveToken(
   now: () => number = Date.now,
 ): Promise<string> {
-  const cred = getCredential(GITHUB_PROVIDER, GITHUB_HOST);
-  if (!cred) throw new LyError(`Not logged in. ${LOGIN_HINT}`);
-
-  const token = usableToken(cred, now());
-  if (token !== undefined) return token;
-  if (cred.kind === 'pat' || needsLogin(cred, now())) throw expired();
-  return renew(cred, now);
+  return (await resolveAuth(now)).token;
 }

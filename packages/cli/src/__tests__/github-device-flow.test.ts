@@ -4,6 +4,7 @@ const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('undici', () => ({ fetch: fetchMock }));
 
 import {
+  appAccess,
   DeviceFlowError,
   pollForToken,
   refreshAccessToken,
@@ -177,5 +178,67 @@ describe('refreshAccessToken', () => {
     await expect(
       refreshAccessToken('Iv1.test', 'ghr_old'),
     ).rejects.toMatchObject({ code: 'bad_refresh_token' });
+  });
+});
+
+describe('appAccess', () => {
+  const install = (over: Record<string, unknown> = {}) => ({
+    id: 7,
+    account: { login: 'Acme' },
+    repository_selection: 'selected',
+    permissions: { pull_requests: 'write', contents: 'read' },
+    ...over,
+  });
+  const urlOf = (i: number) => String(fetchMock.mock.calls[i][0]);
+
+  it('is not_installed when no installation is on the owner', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ installations: [install({ account: { login: 'other' } })] }),
+    );
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe(
+      'not_installed',
+    );
+    expect(urlOf(0)).toContain('/user/installations?per_page=100&page=1');
+  });
+
+  it('is no_pr_permission when the App cannot write pull requests', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ installations: [install({ permissions: { contents: 'read' } })] }),
+    );
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe(
+      'no_pr_permission',
+    );
+  });
+
+  it('is ok for an install on all repositories', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ installations: [install({ repository_selection: 'all' })] }),
+    );
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe('ok');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages through selected repositories, matching case-insensitively', async () => {
+    const page = (n: number, from: number) =>
+      Array.from({ length: n }, (_, i) => ({ full_name: `acme/r${from + i}` }));
+    fetchMock
+      .mockResolvedValueOnce(json({ installations: [install()] }))
+      .mockResolvedValueOnce(json({ repositories: page(100, 0) }))
+      .mockResolvedValueOnce(
+        json({ repositories: [...page(3, 100), { full_name: 'ACME/Demo' }] }),
+      );
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe('ok');
+    expect(urlOf(2)).toContain(
+      '/user/installations/7/repositories?per_page=100&page=2',
+    );
+  });
+
+  it('is not_installed when the repo is not among the selected ones', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ installations: [install()] }))
+      .mockResolvedValueOnce(json({ repositories: [{ full_name: 'acme/x' }] }));
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe(
+      'not_installed',
+    );
   });
 });
