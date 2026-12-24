@@ -3,21 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTempRepo, createUninitializedRepo } from './helpers/repo.ts';
-
-// Overlay env so Conf uses an isolated config dir (no real credentials).
-function isolatedEnv(dir: string): NodeJS.ProcessEnv {
-  const fakeHome = join(dir, 'home');
-  mkdirSync(fakeHome, { recursive: true });
-  return {
-    ...process.env,
-    NO_COLOR: '1',
-    HOME: fakeHome,
-    USERPROFILE: fakeHome,
-    APPDATA: join(fakeHome, 'AppData', 'Roaming'),
-    XDG_CONFIG_HOME: join(fakeHome, '.config'),
-  };
-}
+import {
+  createTempRepo,
+  createUninitializedRepo,
+  isolatedEnv,
+} from './helpers/repo.ts';
 
 // Uses a child process because env-paths caches the home dir at import; in this
 // process Conf would overwrite the developer's real `ly` credentials on macOS.

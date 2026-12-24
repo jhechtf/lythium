@@ -2,8 +2,9 @@ import { outro } from '@clack/prompts';
 import { program } from 'commander';
 import pc from 'picocolors';
 import { fetch as undiciFetch } from 'undici';
-import { getToken } from '../credentials.ts';
+import { resolveAuth } from '../auth-token.ts';
 import { currentBranch, getRemoteUrl, parseOwnerRepo, push } from '../git.ts';
+import { appAccess, githubApi } from '../providers/github.ts';
 import { buildStackSection, getStack, stripStackSection } from '../stack.ts';
 import { LyError, type LyStore, load, save } from '../store.ts';
 
@@ -13,13 +14,22 @@ interface GithubPRResponse {
   body?: string;
 }
 
+class GithubApiError extends Error {
+  constructor(
+    readonly status: number,
+    text: string,
+  ) {
+    super(`GitHub API error ${status}: ${text}`);
+  }
+}
+
 async function githubRequest(
   method: string,
   path: string,
   token: string,
   body?: object,
 ): Promise<unknown> {
-  const res = await undiciFetch(`https://api.github.com${path}`, {
+  const res = await undiciFetch(`${githubApi()}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -32,8 +42,7 @@ async function githubRequest(
   });
 
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`GitHub API error ${res.status}: ${text}`);
+    throw new GithubApiError(res.status, await res.text());
   }
 
   return res.json();
@@ -61,13 +70,14 @@ program
         process.exit(1);
       }
 
-      const token = getToken();
-      if (!token) {
-        console.error(
-          pc.red(
-            'Not logged in. Run `ly auth login` to authenticate with GitHub.',
-          ),
-        );
+      let token: string;
+      let credentialKind: 'pat' | 'device';
+      try {
+        const auth = await resolveAuth();
+        token = auth.token;
+        credentialKind = auth.credential.kind;
+      } catch (e) {
+        console.error(pc.red(e instanceof LyError ? e.message : String(e)));
         process.exit(1);
       }
 
@@ -110,6 +120,40 @@ program
           `Submitting ${branches.length} branch(es) to ${owner}/${repo}...`,
         ),
       );
+
+      // Check API access before pushing, so a missing App install can't leave
+      // branches pushed without their PRs.
+      const noAccess = () => {
+        console.error(
+          pc.red(
+            `Lythium can't access ${owner}/${repo} on GitHub. Install the Lythium GitHub App on it\n` +
+              '(or grant it access to this repository), or log in with `ly auth login --with-token`.',
+          ),
+        );
+        process.exit(1);
+      };
+      try {
+        if (credentialKind === 'device') {
+          // A device token can read any public repo, so check the App itself.
+          const access = await appAccess(token, owner, repo);
+          if (access === 'not_installed') noAccess();
+          if (access === 'no_pr_permission') {
+            console.error(
+              pc.red(
+                `The Lythium GitHub App installed on ${owner} can't open pull requests.\n` +
+                  'Ask an owner to accept its updated permissions, or log in with `ly auth login --with-token`.',
+              ),
+            );
+            process.exit(1);
+          }
+        } else {
+          await githubRequest('GET', `/repos/${owner}/${repo}`, token);
+        }
+      } catch (e) {
+        if (e instanceof GithubApiError && e.status === 404) noAccess();
+        console.error(pc.red((e as Error).message));
+        process.exit(1);
+      }
 
       // Phase 1: push + create/update all PRs so every PR number is known before
       // we build stack sections. Track the base body (user content, no stack section)

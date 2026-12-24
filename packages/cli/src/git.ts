@@ -326,7 +326,14 @@ export function deleteBranch(branch: string, force = false): void {
 }
 
 export function trackRemoteBranch(branch: string): void {
-  git(`branch --track ${branch} origin/${branch}`);
+  // Names come from PR bodies (untrusted): no shell.
+  gitArgs([
+    'branch',
+    '--track',
+    '--end-of-options',
+    branch,
+    `origin/${branch}`,
+  ]);
 }
 
 export function getRemoteUrl(): string {

@@ -178,3 +178,17 @@ export function createBareClone(): BareCloneContext {
 
   return { bareDir, addWorktree, removeWorktree };
 }
+
+// Overlay env so Conf uses an isolated config dir (no real credentials).
+export function isolatedEnv(dir: string): NodeJS.ProcessEnv {
+  const fakeHome = join(dir, 'home');
+  mkdirSync(fakeHome, { recursive: true });
+  return {
+    ...process.env,
+    NO_COLOR: '1',
+    HOME: fakeHome,
+    USERPROFILE: fakeHome,
+    APPDATA: join(fakeHome, 'AppData', 'Roaming'),
+    XDG_CONFIG_HOME: join(fakeHome, '.config'),
+  };
+}

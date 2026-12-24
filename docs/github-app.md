@@ -50,7 +50,7 @@ To check this by hand on an environment's App: sign in, open a PR on a repo the 
 
 - **Expire user authorization tokens:** on. The web app must refresh tokens (LYT-66).
 - **Request user authorization (OAuth) during installation:** on.
-- **Device flow:** off for now. Turn it on when the CLI adopts device login (LYT-69).
+- **Device flow:** on. `ly auth login` uses it. Set the App's client ID as `DEFAULT_CLIENT_ID` in `packages/cli/src/providers/github.ts`, or export `LY_GITHUB_CLIENT_ID` to point the CLI at another App (e.g. the dev App).
 - **Webhook secret:** set. Must match `GITHUB_WEBHOOK_SECRET`.
 - **Where can this App be installed:** any account, once production is ready. Use "Only on this account" while developing.
 
