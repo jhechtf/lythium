@@ -30,7 +30,12 @@ interface ConfigSchema {
 
 let config: Conf<ConfigSchema> | undefined;
 function store(): Conf<ConfigSchema> {
-  config ??= new Conf<ConfigSchema>({ projectName: 'lythium' });
+  config ??= new Conf<ConfigSchema>({
+    projectName: 'lythium',
+    // Holds access and refresh tokens: owner read/write only. Conf chmods on
+    // every write, so an older 0644 file is tightened on its next save.
+    configFileMode: 0o600,
+  });
   return config;
 }
 

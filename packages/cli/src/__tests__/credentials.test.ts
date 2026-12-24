@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // In-memory Conf with Conf's dotted-path semantics for get/set.
 const data = vi.hoisted(() => new Map<string, unknown>());
+const confOptions = vi.hoisted(() => [] as unknown[]);
 vi.mock('conf', () => ({
   default: class {
+    constructor(options: unknown) {
+      confOptions.push(options);
+    }
     get(key: string) {
       if (key.includes('.')) throw new Error(`dotted key: ${key}`);
       return data.get(key);
@@ -28,6 +32,18 @@ import {
 } from '../credentials.ts';
 
 beforeEach(() => data.clear());
+
+describe('credential store', () => {
+  it('is written owner-only, since it holds tokens', () => {
+    getCredential('github', 'github.com');
+    expect(confOptions).toContainEqual(
+      expect.objectContaining({
+        projectName: 'lythium',
+        configFileMode: 0o600,
+      }),
+    );
+  });
+});
 
 describe('credentials', () => {
   it('reads a legacy githubToken as a github.com PAT', () => {
