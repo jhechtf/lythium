@@ -7,6 +7,9 @@ export type CommandProps = {
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { on } from 'svelte/events';
+	import CommandPalette, {
+		type CommandPaletteCommand,
+	} from '#components/commandPalette/commandPalette.svelte';
 	import { commands } from './command.svelte.js';
 
 	let { show = $bindable(false) }: CommandProps = $props();
@@ -34,17 +37,13 @@ export type CommandProps = {
     }
   });
 
-  const id1 = $props.id();
-
-  const filteredResults = $derived(commands.entities.filter(([key, cmdDef]) => {
-    return search === '' || key.includes(search) || cmdDef.title.includes(search);
-  }));
-
-	function searchKeydownHandler(e: KeyboardEvent) {
-		if (e.key === 'ArrowDown') {
-			console.info('Yo');
-		}
-	}
+  const filteredResults: CommandPaletteCommand[] = $derived(
+    commands.entities
+      .filter(([key, cmdDef]) => {
+        return search === '' || key.includes(search) || cmdDef.title.includes(search);
+      })
+      .map(([key, cmdDef]) => ({ id: key, title: cmdDef.title, icon: cmdDef.icon })),
+  );
 </script>
 
 <svelte:body onkeydown={(e) => {
@@ -54,61 +53,20 @@ export type CommandProps = {
   }
 }} />
 
-<dialog bind:this={dialogEl}>
-	<header class="flex flex-col">
-		<input
-			type="text"
-			autofocus
-			placeholder="Search commands"
-			class="input px-3 py-2"
-			onkeydown={searchKeydownHandler}
-      aria-haspopup="listbox"
-      aria-autocomplete="list"
-      aria-controls={id1}
-      bind:value={search}
-		/>
-		<small class="px-4 py-2">You can use the arrow keys to move up or down in the list</small>
-	</header>
-	<div id={id1} class="results max-h-1/2 overflow-auto" role="menu" tabindex="0">
-			{#each filteredResults as [command, info] (command)}
-				<div role="menuitem" tabindex="-1" aria-label={info.title}>
-					<header class="flex items-center justify-between">
-						{#if info.icon}
-							<info.icon />
-						{/if}
-						<span class="font-semibold">{info.title}</span>
-						<small class="actions">
-							<kbd>cmd</kbd>
-							<kbd>2</kbd>
-						</small>
-					</header>
-					{#if info.description}
-						<div class="text-sm font-extralight text-zinc-300">
-							{info.description}
-						</div>
-					{/if}
-				</div>
-      {:else}
-        <div class="text-center">
-          No commands found.
-        </div>
-			{/each}
-	</div>
+<dialog bind:this={dialogEl} aria-label="Command palette">
+	<CommandPalette bind:query={search} commands={filteredResults} />
 </dialog>
 
 <style>
 	dialog {
+		width: min(560px, calc(100vw - 2rem));
+		max-width: none;
 		margin-inline: auto;
 		margin-block: auto;
-		border-radius: 8px;
-	}
-
-	dialog .results {
-		padding: calc(var(--spacing) * 4);
-		border-bottom-left-radius: 8px;
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		overflow: visible;
 	}
 
 	dialog::backdrop {
