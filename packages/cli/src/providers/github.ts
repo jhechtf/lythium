@@ -207,7 +207,6 @@ export async function fetchUser(token: string): Promise<{ login: string }> {
 interface Installation {
   id: number;
   account: { login: string } | null;
-  repository_selection: 'all' | 'selected';
   permissions: Record<string, string>;
 }
 
@@ -242,8 +241,8 @@ export async function appAccess(
   if (installation.permissions.pull_requests !== 'write') {
     return 'no_pr_permission';
   }
-  if (installation.repository_selection === 'all') return 'ok';
-
+  // Even for an install on all repos, list them: the listing only holds repos
+  // the logged-in user can reach, which the installation alone doesn't show.
   const fullName = `${owner}/${repo}`;
   const found = await findPaged<{ full_name: string }>(
     token,

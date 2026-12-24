@@ -210,12 +210,16 @@ describe('appAccess', () => {
     );
   });
 
-  it('is ok for an install on all repositories', async () => {
-    fetchMock.mockResolvedValueOnce(
-      json({ installations: [install({ repository_selection: 'all' })] }),
+  it('checks the user can reach the repo even on an all-repos install', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json({ installations: [install({ repository_selection: 'all' })] }),
+      )
+      .mockResolvedValueOnce(json({ repositories: [{ full_name: 'acme/x' }] }));
+    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe(
+      'not_installed',
     );
-    await expect(appAccess('ghu_x', 'acme', 'demo')).resolves.toBe('ok');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(urlOf(1)).toContain('/user/installations/7/repositories');
   });
 
   it('pages through selected repositories, matching case-insensitively', async () => {
