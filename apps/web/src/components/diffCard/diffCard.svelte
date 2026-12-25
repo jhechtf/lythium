@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  import type { DiffFile } from '@lythium/api/types';
+  import type {
+    CreateReviewCommentRequest,
+    DiffFile,
+    ReviewThread as Thread,
+  } from '@lythium/api/types';
+  import type { ApiResult } from '#lib/review/guidedApi.ts';
 
   /** Files with more changed lines than this start collapsed. */
   export const LARGE_DIFF_LINES = 500;
@@ -21,13 +26,27 @@
     id?: string;
     /** How the diff's lines are laid out. Defaults to unified. */
     layout?: DiffLayout;
+    /**
+     * Review threads on this file. When given, the diff is rendered by Shiki
+     * with the threads inline (proof of concept).
+     */
+    threads?: Thread[];
+    /** Starts a thread in the pending review. Without it, lines can't be commented. */
+    oncomment?: (
+      req: Omit<CreateReviewCommentRequest, 'commitId'>,
+    ) => Promise<ApiResult<unknown>>;
+    onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
   };
 </script>
 
 <script lang="ts">
   import DiffLine from '#components/diffLine/diffLine.svelte';
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
+  import ReviewThread from '#components/reviewThread/reviewThread.svelte';
+  import ShikiHunk from '#components/shikiHunk/shikiHunk.svelte';
   import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
+  import { placeThreads } from '#lib/review/guided.ts';
+  import { levelRows } from '#lib/review/levelRows.ts';
   import { parsePatch } from '#lib/review/patch.ts';
   import { type SplitCell, splitHunk } from '#lib/review/split.ts';
 
@@ -39,6 +58,9 @@
     onviewedchange,
     viewedBusy = false,
     layout = 'unified',
+    threads,
+    oncomment,
+    onreply,
   }: DiffCardProps = $props();
 
   function toggleViewed(event: Event & { currentTarget: HTMLInputElement }) {
@@ -53,14 +75,21 @@
 
   // Rows render as plain text first, then pick up syntax tokens as they load.
   const tokens = $derived(rowTokenSlots(hunks));
+  const inline = $derived(threads !== undefined);
+  const outdated = $derived(placeThreads(threads ?? []).other);
   $effect(() => {
-    if (hunks.length === 0) return;
+    // ShikiHunk highlights its own rows.
+    if (hunks.length === 0 || inline) return;
     return highlightRows(file.filename, hunks, tokens);
   });
 
   // Pairs reuse the parsed rows and their indices, so switching layouts keeps
   // the tokens already highlighted.
   const splitRows = $derived(layout === 'split' ? hunks.map(splitHunk) : []);
+  const sideRows = $derived({
+    old: splitRows.map((pairs) => pairs.map(({ left }) => left?.row ?? null)),
+    new: splitRows.map((pairs) => pairs.map(({ right }) => right?.row ?? null)),
+  });
 
   const label = $derived(`Diff of ${file.filename}`);
 
@@ -88,19 +117,36 @@
         <div class="hunk" aria-hidden={side === 'new' || undefined}>
           {side === 'old' ? hunk.header : ''}
         </div>
-        {#each splitRows[index] as pair, pairIndex (pairIndex)}
-          {@const entry: SplitCell | null =
-            side === 'old' ? pair.left : pair.right}
-          {#if entry}
-            <DiffLine
-              {...entry.row}
-              {side}
-              tokens={tokens[index][entry.index].value}
-            />
-          {:else}
-            <div class="blank"></div>
-          {/if}
-        {/each}
+        {#snippet rows()}
+          {#each splitRows[index] as pair, pairIndex (pairIndex)}
+            {@const entry: SplitCell | null =
+              side === 'old' ? pair.left : pair.right}
+            {#if entry}
+              <DiffLine
+                {...entry.row}
+                {side}
+                tokens={tokens[index][entry.index].value}
+              />
+            {:else}
+              <div class="blank"></div>
+            {/if}
+          {/each}
+        {/snippet}
+        {#if threads && inline}
+          <ShikiHunk
+            filename={file.filename}
+            {index}
+            rows={sideRows[side][index]}
+            {side}
+            {threads}
+            {oncomment}
+            {onreply}
+          >
+            {@render rows()}
+          </ShikiHunk>
+        {:else}
+          {@render rows()}
+        {/if}
       {/each}
     </div>
   </section>
@@ -145,7 +191,7 @@
     {/if}
     {#if hunks.length > 0}
       {#if layout === 'split'}
-        <div class="split">
+        <div class="split" {@attach inline && levelRows}>
           {@render splitSide('old')}
           {@render splitSide('new')}
         </div>
@@ -156,15 +202,37 @@
           <div class="lines">
             {#each hunks as hunk, index (index)}
               <div class="hunk">{hunk.header}</div>
-              {#each hunk.rows as row, rowIndex (rowIndex)}
-                <DiffLine {...row} tokens={tokens[index][rowIndex].value} />
-              {/each}
+              {#snippet rows()}
+                {#each hunk.rows as row, rowIndex (rowIndex)}
+                  <DiffLine {...row} tokens={tokens[index][rowIndex].value} />
+                {/each}
+              {/snippet}
+              {#if threads && inline}
+                <ShikiHunk
+                  filename={file.filename}
+                  {index}
+                  rows={hunk.rows}
+                  {threads}
+                  {oncomment}
+                  {onreply}
+                >
+                  {@render rows()}
+                </ShikiHunk>
+              {:else}
+                {@render rows()}
+              {/if}
             {/each}
           </div>
         </section>
       {/if}
     {:else}
       <p class="note">{emptyMessage}</p>
+    {/if}
+    {#if outdated.length > 0}
+      <p class="note">Comments on earlier versions of this file</p>
+      {#each outdated as thread (thread.id)}
+        <ReviewThread {thread} {onreply} />
+      {/each}
     {/if}
   {/if}
 </details>
@@ -173,6 +241,8 @@
   @reference "#app.css";
 
   .diff-card {
+    /* Keeps the title's z-index inside the card. */
+    isolation: isolate;
     overflow: clip;
     border: 1px solid light-dark(#e2e8f0, #21262d);
     border-radius: 12px;
@@ -186,6 +256,8 @@
     cursor: pointer;
     position: sticky;
     top: 0;
+    /* Above the rows, whose comment buttons and threads are positioned too. */
+    z-index: 2;
 
     &::-webkit-details-marker {
       display: none;
@@ -222,6 +294,8 @@
 
   .scroller {
     overflow-x: auto;
+    /* Inline threads are as wide as the card, not the longest line. */
+    container-type: inline-size;
 
     &:focus-visible {
       outline: 2px solid light-dark(#2563eb, #1f6feb);

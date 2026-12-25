@@ -1,0 +1,302 @@
+<script lang="ts" module>
+  import type {
+    CreateReviewCommentRequest,
+    ReviewThread as Thread,
+  } from '@lythium/api/types';
+  import type { Snippet } from 'svelte';
+  import type { ApiResult } from '#lib/review/guidedApi.ts';
+  import type { DiffRow } from '#lib/review/patch.ts';
+
+  export type ShikiHunkProps = {
+    filename: string;
+    /** The hunk's position in the file, for lining up both sides. */
+    index: number;
+    /** The hunk's rows; null is a blank opposite a line on the other side. */
+    rows: (DiffRow | null)[];
+    /** Which half of a side-by-side diff this is. Omitted for unified. */
+    side?: 'old' | 'new';
+    /** Every thread on the file; the ones on these rows are shown. */
+    threads: Thread[];
+    /** Starts a thread in the pending review. Without it, lines can't be commented. */
+    oncomment?: (
+      req: Omit<CreateReviewCommentRequest, 'commitId'>,
+    ) => Promise<ApiResult<unknown>>;
+    onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Shown until Shiki has loaded, and if it fails to. */
+    children: Snippet;
+  };
+</script>
+
+<script lang="ts">
+  import { mount, unmount, untrack } from 'svelte';
+  import { on } from 'svelte/events';
+  import ReviewThread from '#components/reviewThread/reviewThread.svelte';
+  import {
+    commentTransformer,
+    readCommentTarget,
+  } from '#lib/highlight/commentTransformer.ts';
+  import InlineComposer from './inlineComposer.svelte';
+
+  let { filename, index, rows, side, threads, oncomment, onreply, children }: ShikiHunkProps =
+    $props();
+
+  // Stays the same string when only a thread's replies change, so the DOM
+  // below (and any draft in it) is kept.
+  let html = $state<string | null>(null);
+  let root: HTMLElement | undefined = $state();
+
+  $effect(() => {
+    let current = true;
+    const transformers = [commentTransformer(rows, threads, side)];
+    const name = filename;
+    const lines = rows;
+    import('#lib/highlight/highlighter.ts')
+      .then(({ getDiffHighlighter }) => getDiffHighlighter())
+      .then((highlighter) => highlighter.renderRows(name, lines, transformers))
+      .then((result) => {
+        if (current) html = result;
+      })
+      .catch(() => {
+        // Leave the plain rows in place.
+      });
+    return () => {
+      current = false;
+    };
+  });
+
+  /** Mounts threads into the transformer's slots, and composers on demand. */
+  function comments(root: HTMLElement) {
+    const threadMounts = [
+      ...root.querySelectorAll<HTMLElement>('[data-comment-slot]'),
+    ].flatMap((slot) =>
+      (slot.dataset.commentSlot ?? '').split(' ').map((id) => {
+        const initial = threads.find((t) => t.id === id);
+        if (!initial) return null;
+        return mount(ReviewThread, {
+          target: slot,
+          props: {
+            get thread() {
+              return threads.find((t) => t.id === id) ?? initial;
+            },
+            get onreply() {
+              return onreply;
+            },
+          },
+        });
+      }),
+    );
+
+    let composer: { line: Element; host: HTMLElement; app: object } | null =
+      null;
+    const close = () => {
+      if (!composer) return;
+      void unmount(composer.app);
+      composer.host.remove();
+      composer = null;
+    };
+
+    const off = on(root, 'click', (event) => {
+      const button = (event.target as Element).closest('.comment-add');
+      const line = button?.closest<HTMLElement>('[data-comment-line]');
+      const target = line && readCommentTarget(line);
+      if (!line || !target || !oncomment) return;
+      const reopen = composer?.line !== line;
+      close();
+      if (!reopen) return;
+
+      const host = document.createElement('span');
+      host.className = 'comment-host';
+      const slot = line.nextElementSibling;
+      (slot?.matches('[data-comment-slot]') ? slot : line).after(host);
+      const app = mount(InlineComposer, {
+        target: host,
+        props: {
+          label: `Comment on ${target.side === 'LEFT' ? 'old' : 'new'} line ${target.line}`,
+          onsave: async (body: string) =>
+            oncomment
+              ? oncomment({ path: filename, ...target, body })
+              : {
+                  ok: false,
+                  error: { status: 409, message: 'Reload to comment.' },
+                },
+          ondone: close,
+        },
+      });
+      composer = { line, host, app };
+      host.querySelector('textarea')?.focus();
+    });
+
+    return () => {
+      off();
+      close();
+      for (const app of threadMounts) if (app) void unmount(app);
+    };
+  }
+
+  // Mounting reads reactive props, so only a new `html` may run it again.
+  $effect(() => {
+    if (html === null || !root) return;
+    const element = root;
+    return untrack(() => comments(element));
+  });
+</script>
+
+{#if html === null}
+  {@render children()}
+{:else}
+  <div
+    class={["shiki-hunk", side && `half ${side}`]}
+    class:readonly={!oncomment}
+    data-hunk={index}
+    bind:this={root}
+  >
+    <!-- Shiki escapes the source; comments are mounted as components, never as HTML. -->
+    {@html html}
+  </div>
+{/if}
+
+<style>
+  @reference "#app.css";
+
+  /* Matches DiffLine: 76px gutter, 24px marker, 17px rows. */
+  .shiki-hunk {
+    & :global(pre) {
+      margin: 0;
+      background-color: transparent !important;
+      font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 17px;
+    }
+
+    /* A column, so the newlines between lines take no space. */
+    & :global(code) {
+      display: flex;
+      flex-direction: column;
+      font: inherit;
+    }
+
+    & :global(.line) {
+      position: relative;
+      min-height: 17px;
+      padding: 0 8px 0 104px;
+      background-color: light-dark(#ffffff, #161b22);
+      white-space: pre;
+    }
+
+    & :global(.line.added) {
+      background-color: light-dark(#e6f4ea, #122d1c);
+    }
+
+    & :global(.line.removed) {
+      background-color: light-dark(#fce8e6, #3a1a1a);
+    }
+
+    & :global(.line::before) {
+      position: absolute;
+      left: 76px;
+      width: 24px;
+      color: light-dark(#475569, #8b949e);
+      text-align: center;
+      content: '';
+    }
+
+    & :global(.line.added::before) {
+      content: '+';
+    }
+
+    & :global(.line.removed::before) {
+      content: '-';
+    }
+
+    & :global(.comment-gutter) {
+      position: absolute;
+      inset: 0 auto 0 0;
+      box-sizing: border-box;
+      display: flex;
+      gap: 4px;
+      width: 76px;
+      padding: 0 8px;
+      background-color: light-dark(#f1f5f9, #0f1115);
+      color: light-dark(#94a3b8, #484f58);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    & :global(.comment-gutter::before),
+    & :global(.comment-gutter::after) {
+      width: 28px;
+      text-align: right;
+      content: attr(data-old);
+    }
+
+    & :global(.comment-gutter::after) {
+      content: attr(data-new);
+    }
+
+    & :global(.comment-add) {
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: --spacing(4);
+      height: 17px;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-sm);
+      background-color: var(--color-focus-token);
+      color: var(--color-white);
+      font-weight: var(--font-weight-bold);
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    & :global(.comment-add::before) {
+      content: '+';
+    }
+
+    & :global(.line:hover .comment-add),
+    & :global(.comment-add:focus-visible) {
+      opacity: 1;
+    }
+
+    &.readonly :global(.comment-add) {
+      display: none;
+    }
+
+    /* One half of a side-by-side diff: a single number in a 44px gutter. */
+    &.half :global(.line) {
+      padding-left: 72px;
+    }
+
+    &.half :global(.line::before) {
+      left: 44px;
+    }
+
+    &.half :global(.comment-gutter) {
+      width: 44px;
+    }
+
+    &.half.old :global(.comment-gutter::after),
+    &.half.new :global(.comment-gutter::before) {
+      display: none;
+    }
+
+    & :global(.line.blank) {
+      background-color: var(--color-canvas-token);
+    }
+
+    /* As wide as the card, not the longest line. */
+    & :global([data-comment-slot]),
+    & :global(.comment-host) {
+      position: sticky;
+      left: 0;
+      box-sizing: border-box;
+      width: 100cqi;
+      font-family: Geist, ui-sans-serif, system-ui, sans-serif;
+      white-space: normal;
+    }
+  }
+</style>
