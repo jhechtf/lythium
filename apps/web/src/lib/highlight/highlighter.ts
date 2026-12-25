@@ -264,10 +264,13 @@ export async function createDiffHighlighter(
   return {
     async renderRows(filename, rows, transformers) {
       const lang = languageForFile(filename);
+      const known = lang !== null && (await load(lang));
+      // One task per hunk, or every mounted hunk tokenizes in one long task.
+      await yieldToBrowser();
       const html = shiki.codeToHtml(
         rows.map((row) => row?.code ?? '').join('\n'),
         {
-          lang: lang && (await load(lang)) ? lang : 'text',
+          lang: lang && known ? lang : 'text',
           themes: { light: 'lythium-light', dark: 'lythium-dark' },
           defaultColor: 'light-dark()',
           tokenizeMaxLineLength: MAX_LINE_LENGTH,
