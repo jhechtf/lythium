@@ -149,9 +149,8 @@ export class GroupingEditor {
         this.confirmingReplace = false;
         return false;
       }
-      // Saved. Show what the API stored, then read it back like a reload.
+      // Saved. The PUT answers with the stored groups, exactly as a reload would read them.
       this.review.groups = { state: 'ready', data: result.data };
-      await this.review.refreshGroups();
       this.preview = null;
       this.confirmingReplace = false;
       return true;

@@ -117,7 +117,7 @@ describe('GroupingEditor: guided', () => {
     expect(editor.generating).toBe(false);
   });
 
-  it('confirms before replacing saved groups, then saves and reloads', async () => {
+  it('confirms before replacing saved groups, then shows what was saved', async () => {
     const { api, review, editor } = setup();
     await editor.generate();
     expect(await editor.accept()).toBe(false);
@@ -125,7 +125,7 @@ describe('GroupingEditor: guided', () => {
     expect(api.replaceGroups).not.toHaveBeenCalled();
 
     const saved = groupsData([group({ id: 9, name: 'All', source: 'ai' })]);
-    vi.mocked(api.groups).mockImplementation(() => ok(saved));
+    vi.mocked(api.replaceGroups).mockImplementation(() => ok(saved));
     expect(await editor.accept()).toBe(true);
     expect(api.replaceGroups).toHaveBeenCalledWith({
       source: 'ai',
@@ -137,7 +137,7 @@ describe('GroupingEditor: guided', () => {
         },
       ],
     });
-    expect(api.groups).toHaveBeenCalled();
+    expect(api.groups).not.toHaveBeenCalled();
     expect(review.groups).toEqual({ state: 'ready', data: saved });
     expect(editor.preview).toBeNull();
   });
