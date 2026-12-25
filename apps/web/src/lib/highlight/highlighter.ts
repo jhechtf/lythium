@@ -264,13 +264,31 @@ export async function createDiffHighlighter(
   return {
     async renderRows(filename, rows, transformers) {
       const lang = languageForFile(filename);
-      return shiki.codeToHtml(rows.map((row) => row?.code ?? '').join('\n'), {
-        lang: lang && (await load(lang)) ? lang : 'text',
-        themes: { light: 'lythium-light', dark: 'lythium-dark' },
-        defaultColor: 'light-dark()',
-        tokenizeMaxLineLength: MAX_LINE_LENGTH,
-        transformers,
-      });
+      const html = shiki.codeToHtml(
+        rows.map((row) => row?.code ?? '').join('\n'),
+        {
+          lang: lang && (await load(lang)) ? lang : 'text',
+          themes: { light: 'lythium-light', dark: 'lythium-dark' },
+          defaultColor: 'light-dark()',
+          tokenizeMaxLineLength: MAX_LINE_LENGTH,
+          transformers: [
+            {
+              name: 'lythium:row-text',
+              // As in `toDiffTokens`: a row Shiki changed is shown plain instead.
+              tokens: (lines) =>
+                lines.map((line, index) => {
+                  const code = rows[index]?.code ?? '';
+                  return line.map((token) => token.content).join('') === code
+                    ? line
+                    : [{ content: code, offset: line[0]?.offset ?? 0 }];
+                }),
+            },
+            ...transformers,
+          ],
+        },
+      );
+      // The HTML parser would turn a raw carriage return into a line break.
+      return html.replaceAll('\r', '&#xD;');
     },
     async highlight(filename, hunks, { signal, onRows } = {}) {
       const lang = languageForFile(filename);

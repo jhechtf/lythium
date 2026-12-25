@@ -410,6 +410,39 @@ describe('GuidedReviewState comments and Finish Review', () => {
     ]);
   });
 
+  it('does not lose a comment saved while the threads first load', async () => {
+    const created = { ...thread, id: 'PRRT_2', pending: true, line: 1 };
+    const pendingReview = { id: 'PRR_9', commitId: HEAD, commentCount: 1 };
+    const before = commentsData();
+    const after = { ...commentsData(), pendingReview };
+    let answerFirst = () => {};
+    const comments = vi
+      .fn<GuidedApi['comments']>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerFirst = () => resolve({ ok: true, data: before });
+          }),
+      )
+      .mockImplementation(() => ok(after));
+    const api = fakeApi({
+      comments,
+      createComment: vi.fn(() => ok({ thread: created, pendingReview })),
+    });
+    const review = new GuidedReviewState(api, HEAD);
+    const first = review.loadComments();
+    await review.addComment({
+      path: 'src/api.ts',
+      line: 1,
+      side: 'RIGHT',
+      body: 'Nit',
+    });
+    await vi.waitFor(() => expect(review.comments.state).toBe('ready'));
+    answerFirst();
+    await first;
+    expect(review.comments).toEqual({ state: 'ready', data: after });
+  });
+
   it('publishes only through Finish Review, then reloads the threads', async () => {
     const api = fakeApi({
       submitReview: vi.fn(() =>

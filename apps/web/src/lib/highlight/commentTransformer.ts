@@ -7,6 +7,22 @@ import {
 } from '#lib/review/guided.ts';
 import type { DiffRow } from '#lib/review/patch.ts';
 
+const sideOf = (side?: 'old' | 'new'): DiffSide | undefined =>
+  side && (side === 'old' ? 'LEFT' : 'RIGHT');
+
+/** The threads shown under each row, given one half of a split diff or all of it. */
+export function threadsByRow(
+  rows: readonly (DiffRow | null)[],
+  threads: readonly ReviewThread[],
+  side?: 'old' | 'new',
+): Map<DiffRow, ReviewThread[]> {
+  const only = sideOf(side);
+  return threadsForRows(
+    placeThreads(only ? threads.filter((t) => t.side === only) : threads),
+    rows.filter((row) => row !== null),
+  );
+}
+
 /**
  * Proof of concept: marks up a hunk's rows so review comments can sit inline
  * in Shiki's own HTML. The highlighted code must be the rows joined with '\n',
@@ -26,12 +42,8 @@ export function commentTransformer(
   threads: readonly ReviewThread[] = [],
   side?: 'old' | 'new',
 ): ShikiTransformer {
-  const only: DiffSide | undefined =
-    side && (side === 'old' ? 'LEFT' : 'RIGHT');
-  const byRow = threadsForRows(
-    placeThreads(only ? threads.filter((t) => t.side === only) : threads),
-    rows.filter((row) => row !== null),
-  );
+  const only = sideOf(side);
+  const byRow = threadsByRow(rows, threads, side);
   const targetOf = (row: DiffRow) =>
     only
       ? {

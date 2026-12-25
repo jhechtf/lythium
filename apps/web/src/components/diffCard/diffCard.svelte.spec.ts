@@ -360,6 +360,7 @@ describe('DiffCard', () => {
       const summary = document.querySelector('summary') as HTMLElement;
       const box = summary.getBoundingClientRect();
       const y = box.top + box.height / 2;
+      expect(box.top).toBeGreaterThanOrEqual(-1);
       expect(box.top).toBeLessThan(5);
       // The gutter, where the comment button sits, and the code.
       for (const x of [box.left + 8, box.left + 30, box.left + 150]) {

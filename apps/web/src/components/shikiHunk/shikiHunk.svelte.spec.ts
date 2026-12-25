@@ -1,5 +1,5 @@
 import type { DiffFile, ReviewThread } from '@lythium/api/types';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
@@ -7,6 +7,7 @@ import DiffCard from '#components/diffCard/diffCard.svelte';
 import pr185 from '#lib/highlight/fixtures/pr-185-command.json' with {
   type: 'json',
 };
+import { getDiffHighlighter } from '#lib/highlight/highlighter.ts';
 
 const file: DiffFile = {
   filename: pr185.filename,
@@ -52,6 +53,115 @@ const thread = (line: number, body: string): ReviewThread => ({
 });
 
 describe('inline comments in DiffCard', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('does not highlight again when a thread gets a reply', async () => {
+    const renderRows = vi.spyOn(await getDiffHighlighter(), 'renderRows');
+    const first = thread(57, 'First');
+    const { rerender } = await render(DiffCard, { file, threads: [first] });
+    await expect
+      .element(page.getByText('First'), { timeout: 10_000 })
+      .toBeVisible();
+    const calls = renderRows.mock.calls.length;
+    const reply = { ...first.comments[0], id: 'C_reply', body: 'A reply' };
+    await rerender({
+      threads: [{ ...first, comments: [...first.comments, reply] }],
+    });
+    await expect.element(page.getByText('A reply')).toBeVisible();
+    expect(renderRows).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps an open draft, and focus, when its hunk is redrawn', async () => {
+    const oncomment = vi.fn(async () => ({ ok: true as const, data: null }));
+    const { rerender } = await render(DiffCard, {
+      file,
+      threads: [],
+      oncomment,
+    });
+    const name = 'Comment on new line 57';
+    await page
+      .getByRole('button', { name, exact: true })
+      .click({ timeout: 10_000 });
+    const field = page.getByRole('textbox', { name });
+    await field.fill('Unsaved');
+    await rerender({ threads: [thread(57, 'Just saved')] });
+    await expect.element(page.getByText('Just saved')).toBeVisible();
+    await expect.element(field).toHaveValue('Unsaved');
+    await expect.element(field).toHaveFocus();
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await expect.poll(() => oncomment.mock.calls.length).toBe(1);
+  });
+
+  it('keeps the composer while its comment is saving', async () => {
+    let finish = (_: {
+      ok: false;
+      error: { status: number; message: string };
+    }) => {};
+    const oncomment = () =>
+      new Promise<Parameters<typeof finish>[0]>((resolve) => {
+        finish = resolve;
+      });
+    await render(DiffCard, { file, threads: [], oncomment });
+    const name = 'Comment on new line 57';
+    await page
+      .getByRole('button', { name, exact: true })
+      .click({ timeout: 10_000 });
+    await page.getByRole('textbox', { name }).fill('Hello');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await page
+      .getByRole('button', { name: 'Comment on new line 56', exact: true })
+      .click();
+    finish({ ok: false, error: { status: 500, message: 'Not saved' } });
+    await expect.element(page.getByText('Not saved')).toBeVisible();
+    await expect
+      .element(page.getByRole('textbox', { name }))
+      .toHaveValue('Hello');
+  });
+
+  it('can be retried when saving throws', async () => {
+    const oncomment = vi.fn().mockRejectedValue(new Error('bad response'));
+    await render(DiffCard, { file, threads: [], oncomment });
+    const name = 'Comment on new line 57';
+    await page
+      .getByRole('button', { name, exact: true })
+      .click({ timeout: 10_000 });
+    await page.getByRole('textbox', { name }).fill('Hello');
+    await page.getByRole('button', { name: 'Add comment' }).click();
+    await expect.element(page.getByText(/Something went wrong/)).toBeVisible();
+    await expect.element(page.getByRole('textbox', { name })).toBeEnabled();
+  });
+
+  it('says so when threads cannot be drawn, and tries again', async () => {
+    vi.spyOn(await getDiffHighlighter(), 'renderRows').mockRejectedValue(
+      new Error('no chunk'),
+    );
+    const patch = '@@ -1 +1 @@\n-old\n+new';
+    await render(DiffCard, {
+      file: { ...file, patch },
+      threads: [thread(1, 'About it')],
+    });
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    expect(document.querySelectorAll('.diff-line').length).toBe(2);
+    vi.restoreAllMocks();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.element(page.getByText('About it')).toBeVisible();
+    await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['no patch', undefined],
+    ['a patch without the line', '@@ -1 +1 @@\n-old\n+new'],
+  ])('lists a thread after the diff given %s', async (_, patch) => {
+    await render(DiffCard, {
+      file: { ...file, patch },
+      threads: [thread(57, 'Elsewhere')],
+    });
+    await expect
+      .element(page.getByText('Comments on lines not shown here'))
+      .toBeVisible();
+    await expect.element(page.getByText('Elsewhere')).toBeVisible();
+  });
+
   it('shows each PR #185 thread right under its line', async () => {
     await render(DiffCard, {
       file,

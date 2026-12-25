@@ -38,6 +38,9 @@ export class GuidedReviewState {
   readonly api: GuidedApi;
   /** The head sha of the diff on screen. */
   readonly headSha: string;
+  /** Counts comment reads, so only the newest one's answer is used. */
+  private commentsRead = 0;
+  private readingComments = false;
 
   constructor(api: GuidedApi, headSha: string) {
     this.api = api;
@@ -83,7 +86,13 @@ export class GuidedReviewState {
   async loadComments() {
     // Keep threads on screen while they reload.
     if (this.comments.state !== 'ready') this.comments = loading;
-    this.comments = loaded(await this.api.comments());
+    const read = ++this.commentsRead;
+    this.readingComments = true;
+    const result = await this.api.comments();
+    // A newer read started, e.g. after a save this answer may not include.
+    if (read !== this.commentsRead) return;
+    this.readingComments = false;
+    this.comments = loaded(result);
   }
 
   /** Saves the reviewer's mark on a group; true once the API has it. */
@@ -183,6 +192,8 @@ export class GuidedReviewState {
   ) {
     if (this.comments.state === 'ready') {
       this.comments = { state: 'ready', data: change(this.comments.data) };
+      // The read under way may predate this change: replace it.
+      if (this.readingComments) void this.loadComments();
     } else {
       void this.loadComments();
     }

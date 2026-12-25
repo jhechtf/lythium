@@ -28,41 +28,90 @@
 </script>
 
 <script lang="ts">
-  import { mount, unmount, untrack } from 'svelte';
+  import { mount, onDestroy, unmount, untrack } from 'svelte';
   import { on } from 'svelte/events';
+  import Button from '#components/button/button.svelte';
   import ReviewThread from '#components/reviewThread/reviewThread.svelte';
   import {
     commentTransformer,
     readCommentTarget,
+    threadsByRow,
   } from '#lib/highlight/commentTransformer.ts';
   import InlineComposer from './inlineComposer.svelte';
 
   let { filename, index, rows, side, threads, oncomment, onreply, children }: ShikiHunkProps =
     $props();
 
-  // Stays the same string when only a thread's replies change, so the DOM
-  // below (and any draft in it) is kept.
   let html = $state<string | null>(null);
+  /** The rows `html` shows; behind `rows` until the next render is done. */
+  let htmlRows: (DiffRow | null)[] | null = null;
   let root: HTMLElement | undefined = $state();
+  let failed = $state(false);
+  let attempt = $state(0);
+
+  type Composer = {
+    target: NonNullable<ReturnType<typeof readCommentTarget>>;
+    host: HTMLElement;
+    app: object;
+    saving: boolean;
+  };
+  let composer: Composer | null = null;
+  let refocus = false;
+
+  // Which threads sit under which row. Replies, and threads elsewhere in the
+  // file, leave it unchanged, so they don't run Shiki again.
+  const placement = $derived.by(() => {
+    const byRow = threadsByRow(rows, threads, side);
+    return rows
+      .map((row) => (row && byRow.get(row)?.map((t) => t.id).join(' ')) ?? '')
+      .join('\n');
+  });
 
   $effect(() => {
     let current = true;
-    const transformers = [commentTransformer(rows, threads, side)];
+    void placement;
+    void attempt;
     const name = filename;
     const lines = rows;
+    const half = side;
+    const transformers = [
+      commentTransformer(lines, untrack(() => threads), half),
+    ];
     import('#lib/highlight/highlighter.ts')
       .then(({ getDiffHighlighter }) => getDiffHighlighter())
       .then((highlighter) => highlighter.renderRows(name, lines, transformers))
       .then((result) => {
-        if (current) html = result;
+        if (!current) return;
+        // The redraw takes the open composer out of the page and back in.
+        refocus = composer?.host.contains(document.activeElement) ?? false;
+        html = result;
+        htmlRows = lines;
+        failed = false;
       })
       .catch(() => {
-        // Leave the plain rows in place.
+        if (!current) return;
+        // Back to the plain rows, saying that the comments are missing.
+        html = null;
+        failed = true;
       });
     return () => {
       current = false;
     };
   });
+
+  function closeComposer() {
+    if (!composer) return;
+    void unmount(composer.app);
+    composer.host.remove();
+    composer = null;
+  }
+  onDestroy(closeComposer);
+
+  /** Puts a composer's host under its line, after any threads there. */
+  function placeHost(line: Element, host: HTMLElement) {
+    const slot = line.nextElementSibling;
+    (slot?.matches('[data-comment-slot]') ? slot : line).after(host);
+  }
 
   /** Mounts threads into the transformer's slots, and composers on demand. */
   function comments(root: HTMLElement) {
@@ -86,49 +135,64 @@
       }),
     );
 
-    let composer: { line: Element; host: HTMLElement; app: object } | null =
-      null;
-    const close = () => {
-      if (!composer) return;
-      void unmount(composer.app);
-      composer.host.remove();
-      composer = null;
-    };
+    // Carry an open composer, and its draft, over from the last render.
+    if (composer) {
+      const { side, line } = composer.target;
+      const marked = root.querySelector(
+        `[data-comment-side="${side}"][data-comment-line="${line}"]`,
+      );
+      if (marked) {
+        placeHost(marked, composer.host);
+        if (refocus) composer.host.querySelector('textarea')?.focus();
+      } else {
+        closeComposer();
+      }
+    }
 
     const off = on(root, 'click', (event) => {
       const button = (event.target as Element).closest('.comment-add');
       const line = button?.closest<HTMLElement>('[data-comment-line]');
       const target = line && readCommentTarget(line);
-      if (!line || !target || !oncomment) return;
-      const reopen = composer?.line !== line;
-      close();
+      if (!line || !target || !oncomment || htmlRows !== rows) return;
+      // Its error, if any, still has to be shown next to the draft.
+      if (composer?.saving) return;
+      const reopen =
+        composer?.target.side !== target.side ||
+        composer.target.line !== target.line;
+      closeComposer();
       if (!reopen) return;
 
       const host = document.createElement('span');
       host.className = 'comment-host';
-      const slot = line.nextElementSibling;
-      (slot?.matches('[data-comment-slot]') ? slot : line).after(host);
+      placeHost(line, host);
       const app = mount(InlineComposer, {
         target: host,
         props: {
           label: `Comment on ${target.side === 'LEFT' ? 'old' : 'new'} line ${target.line}`,
-          onsave: async (body: string) =>
-            oncomment
-              ? oncomment({ path: filename, ...target, body })
-              : {
-                  ok: false,
-                  error: { status: 409, message: 'Reload to comment.' },
-                },
-          ondone: close,
+          onsave: async (body: string): Promise<ApiResult<unknown>> => {
+            if (!oncomment) {
+              return {
+                ok: false,
+                error: { status: 409, message: 'Reload to comment.' },
+              };
+            }
+            opened.saving = true;
+            try {
+              return await oncomment({ path: filename, ...target, body });
+            } finally {
+              opened.saving = false;
+            }
+          },
+          ondone: closeComposer,
         },
       });
-      composer = { line, host, app };
+      const opened: Composer = { target, host, app, saving: false };
+      composer = opened;
       host.querySelector('textarea')?.focus();
     });
 
     return () => {
       off();
-      close();
       for (const app of threadMounts) if (app) void unmount(app);
     };
   }
@@ -142,6 +206,20 @@
 </script>
 
 {#if html === null}
+  {#if failed}
+    <div class="failed" role="alert">
+      Comments on these lines couldn't be shown.
+      <Button
+        variant="secondary"
+        onclick={() => {
+          failed = false;
+          attempt += 1;
+        }}
+      >
+        Try again
+      </Button>
+    </div>
+  {/if}
   {@render children()}
 {:else}
   <div
@@ -157,6 +235,21 @@
 
 <style>
   @reference "#app.css";
+
+  .failed {
+    position: sticky;
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: --spacing(2);
+    box-sizing: border-box;
+    width: 100cqi;
+    padding: --spacing(2) --spacing(4);
+    color: var(--color-danger-token);
+    font-size: var(--text-sm);
+  }
 
   /* Matches DiffLine: 76px gutter, 24px marker, 17px rows. */
   .shiki-hunk {

@@ -85,6 +85,17 @@ describe('commentTransformer', () => {
     expect(slots).toEqual(['T_context', 'T_old', 'T_new']);
   });
 
+  it('keeps a row ending in a carriage return as it is', async () => {
+    const [hunk] = parsePatch('@@ -0,0 +1,2 @@\n+a\r\r\n+b');
+    expect(hunk.rows[0].code).toBe('a\r');
+    const html = await render(hunk, [thread('T_1', 'RIGHT', 1)]);
+    expect(html).not.toContain('\r');
+    expect(lines(html)).toEqual([
+      { target: { side: 'RIGHT', line: 1 }, code: 'a\r', slot: 'T_1' },
+      { target: { side: 'RIGHT', line: 2 }, code: 'b', slot: undefined },
+    ]);
+  });
+
   it('keeps markup in the source as text', async () => {
     const [hunk] = parsePatch('@@ -0,0 +1 @@\n+<img src=x onerror=alert(1)>');
     const html = await render(hunk);

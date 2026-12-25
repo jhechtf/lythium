@@ -20,10 +20,17 @@
     if (saving) return;
     saving = true;
     failure = null;
-    const result = await onsave(body);
-    saving = false;
-    if (result.ok) ondone();
-    else failure = result.error.message;
+    try {
+      const result = await onsave(body);
+      if (result.ok) ondone();
+      else failure = result.error.message;
+    } catch {
+      // It may have been saved, so a blind retry could post it twice.
+      failure =
+        'Something went wrong. Reload to check whether the comment was saved.';
+    } finally {
+      saving = false;
+    }
   }
 </script>
 

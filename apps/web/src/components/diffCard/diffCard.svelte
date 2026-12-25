@@ -45,7 +45,7 @@
   import ReviewThread from '#components/reviewThread/reviewThread.svelte';
   import ShikiHunk from '#components/shikiHunk/shikiHunk.svelte';
   import { highlightRows, rowTokenSlots } from '#lib/highlight/rowTokens.svelte.ts';
-  import { placeThreads } from '#lib/review/guided.ts';
+  import { placeThreads, threadsForRows } from '#lib/review/guided.ts';
   import { levelRows } from '#lib/review/levelRows.ts';
   import { parsePatch } from '#lib/review/patch.ts';
   import { type SplitCell, splitHunk } from '#lib/review/split.ts';
@@ -76,7 +76,14 @@
   // Rows render as plain text first, then pick up syntax tokens as they load.
   const tokens = $derived(rowTokenSlots(hunks));
   const inline = $derived(threads !== undefined);
-  const outdated = $derived(placeThreads(threads ?? []).other);
+  const placed = $derived(placeThreads(threads ?? []));
+  // Threads on lines the diff doesn't show, e.g. when GitHub left it out.
+  const unplaced = $derived.by(() => {
+    const shown = new Set(
+      [...threadsForRows(placed, hunks.flatMap((h) => h.rows)).values()].flat(),
+    );
+    return [...placed.byLine.values()].flat().filter((t) => !shown.has(t));
+  });
   $effect(() => {
     // ShikiHunk highlights its own rows.
     if (hunks.length === 0 || inline) return;
@@ -228,9 +235,15 @@
     {:else}
       <p class="note">{emptyMessage}</p>
     {/if}
-    {#if outdated.length > 0}
+    {#if unplaced.length > 0}
+      <p class="note">Comments on lines not shown here</p>
+      {#each unplaced as thread (thread.id)}
+        <ReviewThread {thread} {onreply} />
+      {/each}
+    {/if}
+    {#if placed.other.length > 0}
       <p class="note">Comments on earlier versions of this file</p>
-      {#each outdated as thread (thread.id)}
+      {#each placed.other as thread (thread.id)}
         <ReviewThread {thread} {onreply} />
       {/each}
     {/if}
