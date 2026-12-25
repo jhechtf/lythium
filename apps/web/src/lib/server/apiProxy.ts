@@ -5,7 +5,7 @@ import { clearSession } from './session.ts';
 type PRParams = { owner: string; repo: string; number: string };
 
 export type ForwardOptions = {
-  method: 'GET' | 'POST' | 'PUT';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
   /** API path under the PR, e.g. `/groups`. Segments must already be encoded. */
   path: string;
   /** Shown when the API can't be reached or fails, e.g. `Could not load the review groups`. */

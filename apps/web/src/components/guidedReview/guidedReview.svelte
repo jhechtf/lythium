@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import type { DiffFile } from '@lythium/api/types';
   import type { ReviewWorkspaceProps } from '#components/reviewWorkspace/reviewWorkspace.svelte';
+  import type { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
   import type { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 
   export type GuidedReviewProps = {
@@ -12,6 +13,8 @@
     viewedNotice?: ReviewWorkspaceProps['viewedNotice'];
     /** Unchanged files for the all-files view; see ReviewWorkspace. */
     contextFiles?: ReviewWorkspaceProps['contextFiles'];
+    /** Guided and manual grouping panels. Without it, groups can't be changed here. */
+    grouping?: GroupingEditor;
   };
 
   const UNASSIGNED = 'unassigned';
@@ -22,6 +25,7 @@
   import Alert from '#components/alert/alert.svelte';
   import Button from '#components/button/button.svelte';
   import GroupFileCard from '#components/groupFileCard/groupFileCard.svelte';
+  import GroupingPanel from '#components/groupingPanel/groupingPanel.svelte';
   import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
   import SidebarItem from '#components/sidebarItem/sidebarItem.svelte';
   import Skeleton from '#components/skeleton/skeleton.svelte';
@@ -34,8 +38,27 @@
     unassignedEntries,
   } from '#lib/review/guided.ts';
 
-  let { files, review, viewed, viewedNotice, contextFiles }: GuidedReviewProps =
-    $props();
+  let {
+    files,
+    review,
+    viewed,
+    viewedNotice,
+    contextFiles,
+    grouping,
+  }: GuidedReviewProps = $props();
+
+  /** The grouping panels replace the review until closed. */
+  let editing = $state(false);
+
+  function editGroups() {
+    editing = true;
+  }
+
+  function doneEditing() {
+    editing = false;
+    view = 'groups';
+    picked = null;
+  }
 
   /** `files` shows the file-tree view even when the PR has groups. */
   let view = $state<'groups' | 'files'>('groups');
@@ -138,7 +161,11 @@
   {/if}
 {/snippet}
 
-{#if review.groups.state === 'loading' && !retryingGroups}
+{#if editing && grouping}
+  <div class="editing">
+    <GroupingPanel editor={grouping} {files} onclose={doneEditing} />
+  </div>
+{:else if review.groups.state === 'loading' && !retryingGroups}
   <!-- Placeholder in the shape of the group sidebar and the open group. -->
   <div class="guided">
     <p class="sr-only" role="status">Loading review groups…</p>
@@ -205,6 +232,11 @@
         >
           Show all files
         </button>
+        {#if grouping}
+          <button type="button" class="custom all-files" onclick={editGroups}>
+            Edit groups
+          </button>
+        {/if}
       </div>
     </nav>
 
@@ -288,6 +320,13 @@
           })}
         </Alert>
       </div>
+    {:else if grouping && review.groups.state === 'ready' && groups.length === 0 && files.length > 0}
+      <div class="fallback-notice">
+        <p class="no-groups">
+          This pull request has no review groups yet.
+          {@render retry('Create review groups', editGroups)}
+        </p>
+      </div>
     {:else if groups.length > 0}
       <div class="fallback-notice">
         <button
@@ -320,9 +359,18 @@
     padding: --spacing(2) 15px;
   }
 
-  .retrying {
+  .retrying,
+  .no-groups {
     color: var(--color-muted-token);
     font-size: var(--text-sm);
+  }
+
+  .editing {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: --spacing(8);
+    background-color: var(--color-canvas-token);
   }
 
   .guided {
