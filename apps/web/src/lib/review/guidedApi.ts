@@ -1,12 +1,18 @@
 import type {
   CreateReviewCommentRequest,
   CreateReviewCommentResponse,
+  CreateReviewGroupRequest,
+  GenerateGroupsRequest,
+  GenerateGroupsResponse,
+  ReplaceReviewGroupsRequest,
   ReplyReviewCommentResponse,
   ReviewCommentsResponse,
+  ReviewGroup,
   ReviewGroupsResponse,
   ReviewProgressResponse,
   SubmitReviewRequest,
   SubmitReviewResponse,
+  UpdateReviewGroupRequest,
 } from '@lythium/api/types';
 
 /**
@@ -23,6 +29,8 @@ export type ApiError = {
   code?: string;
   /** With `stale_head`: the PR's current head. */
   headSha?: string;
+  /** With 429: seconds until a retry can succeed. */
+  retryAfter?: number;
 };
 
 export type ApiResult<T> =
@@ -39,7 +47,7 @@ async function call<T>(
   fetch: Fetch,
   url: string,
   fallback: string,
-  method: 'GET' | 'POST' | 'PUT' = 'GET',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' = 'GET',
   body?: unknown,
 ): Promise<ApiResult<T>> {
   let res: Response;
@@ -73,6 +81,7 @@ async function call<T>(
       : typeof info.message === 'string' && info.message
         ? info.message
         : fallback;
+  const retryAfter = Number(res.headers.get('retry-after'));
   return {
     ok: false,
     error: {
@@ -80,6 +89,7 @@ async function call<T>(
       message,
       code: typeof info.code === 'string' ? info.code : undefined,
       headSha: typeof info.headSha === 'string' ? info.headSha : undefined,
+      ...(retryAfter > 0 && { retryAfter }),
     },
   };
 }
@@ -109,6 +119,40 @@ export function createGuidedApi(
         fetch,
         `${base}/comments`,
         'Could not load the review comments',
+      ),
+    /** A preview of generated groups; nothing is saved. */
+    generateGroups: (req: GenerateGroupsRequest) =>
+      call<GenerateGroupsResponse>(
+        fetch,
+        `${base}/groups/generate`,
+        'Could not generate review groups',
+        'POST',
+        req,
+      ),
+    /** Replaces every group, in order. */
+    replaceGroups: (req: ReplaceReviewGroupsRequest) =>
+      call<ReviewGroupsResponse>(
+        fetch,
+        `${base}/groups`,
+        'Could not save the review groups',
+        'PUT',
+        req,
+      ),
+    createGroup: (req: CreateReviewGroupRequest) =>
+      call<ReviewGroup>(
+        fetch,
+        `${base}/groups`,
+        'Could not create the review group',
+        'POST',
+        req,
+      ),
+    updateGroup: (id: number, req: UpdateReviewGroupRequest) =>
+      call<ReviewGroup>(
+        fetch,
+        `${base}/groups/${encodeURIComponent(id)}`,
+        'Could not save the review group',
+        'PATCH',
+        req,
       ),
     setGroupReviewed: (id: number, reviewed: boolean) =>
       call<void>(

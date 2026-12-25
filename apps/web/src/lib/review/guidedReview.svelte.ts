@@ -80,6 +80,20 @@ export class GuidedReviewState {
     this.groups = loaded(await this.api.groups());
   }
 
+  /**
+   * Reads the saved groups again after a change, keeping the current ones on
+   * screen meanwhile. True once the reload succeeded.
+   */
+  async refreshGroups(): Promise<boolean> {
+    const result = await this.api.groups();
+    if (result.ok) {
+      this.groups = { state: 'ready', data: result.data };
+    } else if (this.groups.state !== 'ready') {
+      this.groups = { state: 'error', error: result.error };
+    }
+    return result.ok;
+  }
+
   async loadProgress() {
     this.progress = loading;
     this.progress = loaded(await this.api.progress());

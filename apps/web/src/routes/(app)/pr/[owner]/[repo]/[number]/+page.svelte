@@ -7,6 +7,7 @@
   import ProgressIndicator from '#components/progressIndicator/progressIndicator.svelte';
   import { contextBase, createContextApi } from '#lib/review/contextApi.ts';
   import { diffTotals } from '#lib/review/fileTree.ts';
+  import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
   import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
   import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 
@@ -68,6 +69,8 @@
       item?.pr.head.sha ?? '',
     ),
   );
+  // The grouping panels' state (preview, picks) belongs to the same review.
+  const grouping = $derived(new GroupingEditor(review));
   $effect(() => {
     const current = review;
     // Loading reads its own state; only a new `review` should load again.
@@ -152,6 +155,7 @@
         {viewed}
         {viewedNotice}
         {contextFiles}
+        {grouping}
       />
       <PrInfoPanel details={data.details} checks={data.checks} />
     </div>
