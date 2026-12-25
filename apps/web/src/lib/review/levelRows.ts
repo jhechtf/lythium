@@ -37,13 +37,18 @@ export function levelRows(root: HTMLElement): () => void {
       const hunk = extra.closest<HTMLElement>('[data-hunk]')?.dataset.hunk;
       if (row && hunk) rows.set(`${hunk}:${row}`, [hunk, row]);
     }
+    const gaps: [end: HTMLElement, gap: number][] = [];
     for (const [hunk, row] of rows.values()) {
       const left = rowEnd('old', hunk, row);
       const right = rowEnd('new', hunk, row);
       if (!left || !right || left.height === right.height) continue;
       const short = left.height < right.height ? left : right;
-      short.end.style.marginBottom = `${Math.abs(left.height - right.height)}px`;
-      padded.push(short.end);
+      gaps.push([short.end, Math.abs(left.height - right.height)]);
+    }
+    // Measure everything before writing, so the page is laid out once.
+    for (const [end, gap] of gaps) {
+      end.style.marginBottom = `${gap}px`;
+      padded.push(end);
     }
   }
 
