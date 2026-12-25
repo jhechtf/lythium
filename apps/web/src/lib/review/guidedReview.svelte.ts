@@ -30,6 +30,8 @@ export class GuidedReviewState {
   groups = $state.raw<Loadable<ReviewGroupsResponse>>(loading);
   progress = $state.raw<Loadable<ReviewProgressResponse>>(loading);
   comments = $state.raw<Loadable<ReviewCommentsResponse>>(loading);
+  /** Why the comments on screen couldn't be refreshed. */
+  commentsError = $state.raw<ApiError | null>(null);
   /** Group whose reviewed mark is being saved. */
   savingGroup = $state<number | null>(null);
   /** Why the last reviewed mark wasn't saved; cleared by the next attempt. */
@@ -92,7 +94,10 @@ export class GuidedReviewState {
     // A newer read started, e.g. after a save this answer may not include.
     if (read !== this.commentsRead) return;
     this.readingComments = false;
-    this.comments = loaded(result);
+    // A failed refresh keeps the threads already shown, saved ones included.
+    const refresh = this.comments.state === 'ready';
+    this.commentsError = refresh && !result.ok ? result.error : null;
+    if (result.ok || !refresh) this.comments = loaded(result);
   }
 
   /** Saves the reviewer's mark on a group; true once the API has it. */

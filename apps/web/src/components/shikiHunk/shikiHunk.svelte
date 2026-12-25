@@ -37,6 +37,7 @@
     readCommentTarget,
     threadsByRow,
   } from '#lib/highlight/commentTransformer.ts';
+  import { lineKey } from '#lib/review/guided.ts';
   import InlineComposer from './inlineComposer.svelte';
 
   let { filename, index, rows, side, threads, oncomment, onreply, children }: ShikiHunkProps =
@@ -49,14 +50,13 @@
   let failed = $state(false);
   let attempt = $state(0);
 
-  type Composer = {
-    target: NonNullable<ReturnType<typeof readCommentTarget>>;
-    host: HTMLElement;
-    app: object;
-    saving: boolean;
-  };
-  let composer: Composer | null = null;
-  let refocus = false;
+  type Mounted = { host: HTMLElement; app: object };
+  type Target = NonNullable<ReturnType<typeof readCommentTarget>>;
+
+  // Both outlive a redraw, so drafts, saves and errors in them do too.
+  const threadMounts = new Map<string, Mounted>();
+  const composers = new Map<string, Mounted & { target: Target }>();
+  let focused: HTMLElement | null = null;
 
   // Which threads sit under which row. Replies, and threads elsewhere in the
   // file, leave it unchanged, so they don't run Shiki again.
@@ -82,8 +82,12 @@
       .then((highlighter) => highlighter.renderRows(name, lines, transformers))
       .then((result) => {
         if (!current) return;
-        // The redraw takes the open composer out of the page and back in.
-        refocus = composer?.host.contains(document.activeElement) ?? false;
+        // The redraw takes threads and composers out of the page and back in.
+        const active = document.activeElement;
+        focused =
+          active instanceof HTMLElement && root?.contains(active)
+            ? active
+            : null;
         html = result;
         htmlRows = lines;
         failed = false;
@@ -99,13 +103,34 @@
     };
   });
 
-  function closeComposer() {
-    if (!composer) return;
-    void unmount(composer.app);
-    composer.host.remove();
-    composer = null;
+  function drop(mounts: Map<string, Mounted>, key: string) {
+    const mounted = mounts.get(key);
+    if (!mounted) return;
+    mounts.delete(key);
+    void unmount(mounted.app);
+    mounted.host.remove();
   }
-  onDestroy(closeComposer);
+  onDestroy(() => {
+    for (const id of [...threadMounts.keys()]) drop(threadMounts, id);
+    for (const key of [...composers.keys()]) drop(composers, key);
+  });
+
+  function mountThread(initial: Thread): Mounted {
+    const { id } = initial;
+    const host = document.createElement('div');
+    const app = mount(ReviewThread, {
+      target: host,
+      props: {
+        get thread() {
+          return threads.find((t) => t.id === id) ?? initial;
+        },
+        get onreply() {
+          return onreply;
+        },
+      },
+    });
+    return { host, app };
+  }
 
   /** Puts a composer's host under its line, after any threads there. */
   function placeHost(line: Element, host: HTMLElement) {
@@ -113,54 +138,50 @@
     (slot?.matches('[data-comment-slot]') ? slot : line).after(host);
   }
 
-  /** Mounts threads into the transformer's slots, and composers on demand. */
+  /** Puts threads in the transformer's slots, and opens composers on demand. */
   function comments(root: HTMLElement) {
-    const threadMounts = [
-      ...root.querySelectorAll<HTMLElement>('[data-comment-slot]'),
-    ].flatMap((slot) =>
-      (slot.dataset.commentSlot ?? '').split(' ').map((id) => {
-        const initial = threads.find((t) => t.id === id);
-        if (!initial) return null;
-        return mount(ReviewThread, {
-          target: slot,
-          props: {
-            get thread() {
-              return threads.find((t) => t.id === id) ?? initial;
-            },
-            get onreply() {
-              return onreply;
-            },
-          },
-        });
-      }),
-    );
-
-    // Carry an open composer, and its draft, over from the last render.
-    if (composer) {
-      const { side, line } = composer.target;
-      const marked = root.querySelector(
-        `[data-comment-side="${side}"][data-comment-line="${line}"]`,
-      );
-      if (marked) {
-        placeHost(marked, composer.host);
-        if (refocus) composer.host.querySelector('textarea')?.focus();
-      } else {
-        closeComposer();
+    const shown = new Set<string>();
+    for (const slot of root.querySelectorAll<HTMLElement>(
+      '[data-comment-slot]',
+    )) {
+      for (const id of (slot.dataset.commentSlot ?? '').split(' ')) {
+        const thread = threads.find((t) => t.id === id);
+        if (!thread) continue;
+        const mounted = threadMounts.get(id) ?? mountThread(thread);
+        threadMounts.set(id, mounted);
+        shown.add(id);
+        slot.append(mounted.host);
       }
     }
+    for (const id of [...threadMounts.keys()]) {
+      if (!shown.has(id)) drop(threadMounts, id);
+    }
 
-    const off = on(root, 'click', (event) => {
+    for (const [key, { target, host }] of [...composers]) {
+      const line = root.querySelector(
+        `[data-comment-side="${target.side}"][data-comment-line="${target.line}"]`,
+      );
+      if (line) placeHost(line, host);
+      else drop(composers, key);
+    }
+
+    if (focused?.isConnected) focused.focus();
+    focused = null;
+
+    return on(root, 'click', (event) => {
       const button = (event.target as Element).closest('.comment-add');
       const line = button?.closest<HTMLElement>('[data-comment-line]');
       const target = line && readCommentTarget(line);
       if (!line || !target || !oncomment || htmlRows !== rows) return;
-      // Its error, if any, still has to be shown next to the draft.
-      if (composer?.saving) return;
-      const reopen =
-        composer?.target.side !== target.side ||
-        composer.target.line !== target.line;
-      closeComposer();
-      if (!reopen) return;
+
+      // Each line has its own composer; "+" again closes it once it's empty.
+      const key = lineKey(target.side, target.line);
+      const field = composers.get(key)?.host.querySelector('textarea');
+      if (field) {
+        if (field.value.trim() === '') drop(composers, key);
+        else field.focus();
+        return;
+      }
 
       const host = document.createElement('span');
       host.className = 'comment-host';
@@ -169,32 +190,19 @@
         target: host,
         props: {
           label: `Comment on ${target.side === 'LEFT' ? 'old' : 'new'} line ${target.line}`,
-          onsave: async (body: string): Promise<ApiResult<unknown>> => {
-            if (!oncomment) {
-              return {
-                ok: false,
-                error: { status: 409, message: 'Reload to comment.' },
-              };
-            }
-            opened.saving = true;
-            try {
-              return await oncomment({ path: filename, ...target, body });
-            } finally {
-              opened.saving = false;
-            }
-          },
-          ondone: closeComposer,
+          onsave: async (body: string): Promise<ApiResult<unknown>> =>
+            oncomment
+              ? oncomment({ path: filename, ...target, body })
+              : {
+                  ok: false,
+                  error: { status: 409, message: 'Reload to comment.' },
+                },
+          ondone: () => drop(composers, key),
         },
       });
-      const opened: Composer = { target, host, app, saving: false };
-      composer = opened;
+      composers.set(key, { target, host, app });
       host.querySelector('textarea')?.focus();
     });
-
-    return () => {
-      off();
-      for (const app of threadMounts) if (app) void unmount(app);
-    };
   }
 
   // Mounting reads reactive props, so only a new `html` may run it again.

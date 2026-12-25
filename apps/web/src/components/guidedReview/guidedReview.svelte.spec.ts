@@ -414,7 +414,11 @@ describe('GuidedReviewState comments and Finish Review', () => {
     const created = { ...thread, id: 'PRRT_2', pending: true, line: 1 };
     const pendingReview = { id: 'PRR_9', commitId: HEAD, commentCount: 1 };
     const before = commentsData();
-    const after = { ...commentsData(), pendingReview };
+    const after = {
+      ...before,
+      files: [{ ...before.files[0], threads: [thread, created] }],
+      pendingReview,
+    };
     let answerFirst = () => {};
     const comments = vi
       .fn<GuidedApi['comments']>()
@@ -441,6 +445,36 @@ describe('GuidedReviewState comments and Finish Review', () => {
     answerFirst();
     await first;
     expect(review.comments).toEqual({ state: 'ready', data: after });
+  });
+
+  it('keeps a saved comment when the refresh after it fails', async () => {
+    const created = { ...thread, id: 'PRRT_2', pending: true, line: 1 };
+    const pendingReview = { id: 'PRR_9', commitId: HEAD, commentCount: 1 };
+    const api = fakeApi({
+      createComment: vi.fn(() => ok({ thread: created, pendingReview })),
+    });
+    const review = new GuidedReviewState(api, HEAD);
+    await review.loadComments();
+    vi.mocked(api.comments).mockImplementation(() => fail(502, 'No answer'));
+    const refresh = review.loadComments();
+    await review.addComment({
+      path: 'src/api.ts',
+      line: 1,
+      side: 'RIGHT',
+      body: 'Nit',
+    });
+    await refresh;
+    await vi.waitFor(() =>
+      expect(review.commentsError?.message).toBe('No answer'),
+    );
+    const ids = () =>
+      review.comments.state === 'ready'
+        ? review.comments.data.files[0].threads.map((t) => t.id)
+        : [];
+    expect(ids()).toEqual(['PRRT_1', 'PRRT_2']);
+    vi.mocked(api.comments).mockImplementation(() => ok(commentsData()));
+    await review.loadComments();
+    expect(review.commentsError).toBeNull();
   });
 
   it('publishes only through Finish Review, then reloads the threads', async () => {

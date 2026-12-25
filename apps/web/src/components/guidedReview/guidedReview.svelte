@@ -120,6 +120,12 @@
       Review comments couldn't be loaded: {review.comments.error.message}.
       {@render retry('Try again', () => review.loadComments())}
     </Alert>
+  {:else if review.commentsError}
+    <Alert variant="warning">
+      Review comments couldn't be refreshed, so they may be out of date:
+      {review.commentsError.message}.
+      {@render retry('Try again', () => review.loadComments())}
+    </Alert>
   {/if}
 {/snippet}
 
@@ -305,7 +311,7 @@
         </button>
       </div>
     {/if}
-    {#if review.stale || review.comments.state === 'error'}
+    {#if review.stale || review.comments.state === 'error' || review.commentsError}
       <div class="fallback-notice">{@render commentNotices()}</div>
     {/if}
     <ReviewWorkspace

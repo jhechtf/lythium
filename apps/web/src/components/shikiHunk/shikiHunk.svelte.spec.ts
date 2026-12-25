@@ -118,6 +118,48 @@ describe('inline comments in DiffCard', () => {
       .toHaveValue('Hello');
   });
 
+  it('keeps a reply draft, and focus, when its hunk is redrawn', async () => {
+    const first = thread(57, 'First');
+    const onreply = vi.fn(async () => ({ ok: true as const, data: null }));
+    const { rerender } = await render(DiffCard, {
+      file,
+      threads: [first],
+      onreply,
+    });
+    const field = page
+      .getByRole('region', { name: 'Review thread on line 57' })
+      .getByRole('textbox');
+    await expect.element(field, { timeout: 10_000 }).toBeVisible();
+    await field.fill('Unsent');
+    await rerender({ threads: [first, thread(56, 'Another')] });
+    await expect.element(page.getByText('Another')).toBeVisible();
+    await expect.element(field).toHaveValue('Unsent');
+    await expect.element(field).toHaveFocus();
+  });
+
+  it('keeps a draft when "+" is clicked again, there or elsewhere', async () => {
+    const oncomment = async () => ({ ok: true as const, data: null });
+    await render(DiffCard, { file, threads: [], oncomment });
+    const add = (line: number) =>
+      page.getByRole('button', {
+        name: `Comment on new line ${line}`,
+        exact: true,
+      });
+    const field = (line: number) =>
+      page.getByRole('textbox', { name: `Comment on new line ${line}` });
+    await add(57).click({ timeout: 10_000 });
+    await field(57).fill('Draft');
+    await add(56).click();
+    await expect.element(field(56)).toHaveFocus();
+    await add(57).click();
+    await expect.element(field(57)).toHaveValue('Draft');
+    await expect.element(field(57)).toHaveFocus();
+    // An empty one closes.
+    await add(56).click();
+    await expect.element(field(56)).not.toBeInTheDocument();
+    await expect.element(field(57)).toHaveValue('Draft');
+  });
+
   it('can be retried when saving throws', async () => {
     const oncomment = vi.fn().mockRejectedValue(new Error('bad response'));
     await render(DiffCard, { file, threads: [], oncomment });
