@@ -5,6 +5,14 @@ import { fetch as undiciFetch } from 'undici';
 import { resolveAuth } from '../auth-token.ts';
 import { currentBranch, getRemoteUrl, parseOwnerRepo, push } from '../git.ts';
 import { appAccess, githubApi } from '../providers/github.ts';
+import {
+  landingPR,
+  openBrowser,
+  reviewOrigin,
+  reviewUrl,
+  type SubmittedPR,
+  shouldOpen,
+} from '../review-link.ts';
 import { buildStackSection, getStack, stripStackSection } from '../stack.ts';
 import { LyError, type LyStore, load, save } from '../store.ts';
 
@@ -55,12 +63,14 @@ program
   .option('--draft', 'create PRs as drafts')
   .option('--title <title>', 'PR title (single branch only)')
   .option('--body <body>', 'PR body / description')
+  .option('--no-open', "don't open the review page in a browser")
   .action(
     async (opts: {
       stack?: boolean;
       draft?: boolean;
       title?: string;
       body?: string;
+      open: boolean;
     }) => {
       let store: LyStore;
       try {
@@ -159,6 +169,8 @@ program
       // we build stack sections. Track the base body (user content, no stack section)
       // for each branch so we can compose the final body in phase 2.
       const baseBodies = new Map<string, string>();
+      // Branches whose PR this submit opened, for where the review link lands.
+      const created = new Set<string>();
 
       for (const b of branches) {
         const meta = store.branches[b];
@@ -225,9 +237,9 @@ program
         } else {
           // Create new PR
           const title = opts.title && branches.length === 1 ? opts.title : b;
-          let created: GithubPRResponse;
+          let pr: GithubPRResponse;
           try {
-            created = (await githubRequest(
+            pr = (await githubRequest(
               'POST',
               `/repos/${owner}/${repo}/pulls`,
               token,
@@ -247,12 +259,11 @@ program
             );
             process.exit(1);
           }
-          meta.prNumber = created.number;
-          meta.prUrl = created.html_url;
+          meta.prNumber = pr.number;
+          meta.prUrl = pr.html_url;
           baseBodies.set(b, opts.body ?? '');
-          console.log(
-            pc.green(`  created PR #${created.number}: ${created.html_url}`),
-          );
+          created.add(b);
+          console.log(pc.green(`  created PR #${pr.number}: ${pr.html_url}`));
         }
 
         save(store);
@@ -288,6 +299,68 @@ program
         }
       }
 
+      await showReviewLink(
+        owner,
+        repo,
+        branches.flatMap((b) => {
+          const prNumber = store.branches[b].prNumber;
+          return prNumber
+            ? [{ number: prNumber, created: created.has(b) }]
+            : [];
+        }),
+        opts.open,
+      );
+
       outro(pc.green(`Submitted ${branches.length} branch(es)`));
     },
   );
+
+/**
+ * Print the Lythium review page for the submitted PRs, and open it when this
+ * submit created a PR in an interactive terminal. Nothing here fails the
+ * submit: the PRs are already up.
+ */
+async function showReviewLink(
+  owner: string,
+  repo: string,
+  prs: SubmittedPR[],
+  open: boolean,
+): Promise<void> {
+  const landing = landingPR(prs);
+  if (!landing) return;
+  const origin = reviewOrigin(process.env);
+  if (!origin.ok) {
+    console.error(
+      pc.yellow(
+        `  Warning: LY_REVIEW_URL must be an http(s) origin such as https://example.com, got ${origin.value}; skipping the review link.`,
+      ),
+    );
+    return;
+  }
+  const url = reviewUrl({
+    origin: origin.origin,
+    owner,
+    repo,
+    landing: landing.number,
+    stack: prs.map((p) => p.number),
+  });
+  console.log(`\n  Review in Lythium: ${url}`);
+  if (
+    !shouldOpen({
+      created: landing.created,
+      open,
+      env: process.env,
+      interactive: !!process.stdin.isTTY && !!process.stdout.isTTY,
+    })
+  ) {
+    return;
+  }
+  const failure = await openBrowser(url);
+  if (failure) {
+    console.error(
+      pc.yellow(
+        `  Warning: couldn't open a browser (${failure}). Open the link above instead.`,
+      ),
+    );
+  }
+}

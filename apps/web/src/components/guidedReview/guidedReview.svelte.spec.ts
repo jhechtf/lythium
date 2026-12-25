@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
 import type { ApiResult, GuidedApi } from '#lib/review/guidedApi.ts';
 import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 import GuidedReview from './guidedReview.svelte';
@@ -33,6 +34,7 @@ const files = [
 const groupsData = (): ReviewGroupsResponse => ({
   headSha: HEAD,
   totalFiles: 3,
+  canEdit: true,
   unassigned: ['README.md'],
   groups: [
     {
@@ -275,6 +277,7 @@ describe('GuidedReview', () => {
   });
 
   it('falls back to the file tree and says so when groups fail', async () => {
+    // (Also: a failed load never invites setting a walkthrough up.)
     const groups = vi
       .fn<GuidedApi['groups']>()
       .mockImplementationOnce(() =>
@@ -374,6 +377,146 @@ describe('GuidedReview', () => {
       )
       .toBeVisible();
     await expect.element(page.getByText('TWO')).toBeVisible();
+  });
+});
+
+describe('walkthrough invitation', () => {
+  const empty = (over: Partial<ReviewGroupsResponse> = {}) =>
+    fakeApi({
+      generateGroups: vi.fn(),
+      groups: vi.fn(() =>
+        ok({
+          ...groupsData(),
+          groups: [],
+          unassigned: files.map((f) => f.filename),
+          ...over,
+        }),
+      ),
+    });
+
+  const invite = () =>
+    page.getByRole('heading', {
+      name: 'Would you like to create a guided walkthrough for this PR?',
+    });
+
+  async function show(
+    api: GuidedApi,
+    props: { author?: string | null; dismissScope?: string } = {},
+    headSha = HEAD,
+  ) {
+    const review = new GuidedReviewState(api, headSha);
+    await review.load();
+    const grouping = new GroupingEditor(review);
+    const screen = await render(GuidedReview, {
+      files,
+      review,
+      grouping,
+      ...props,
+    });
+    return { review, grouping, screen };
+  }
+
+  beforeEach(() => localStorage.clear());
+
+  it('invites the author or a writer, above the normal diff, without generating', async () => {
+    const api = empty();
+    await show(api);
+    await expect.element(invite()).toBeVisible();
+    expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+    expect(api.generateGroups).not.toHaveBeenCalled();
+  });
+
+  it('opens the AI panel only when asked, and still waits for Generate', async () => {
+    const api = empty();
+    const { grouping } = await show(api);
+    await page.getByRole('button', { name: 'Generate with AI' }).click();
+    expect(grouping.mode).toBe('guided');
+    await expect
+      .element(page.getByRole('tab', { name: 'AI Guided Clustering' }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(api.generateGroups).not.toHaveBeenCalled();
+  });
+
+  it('opens the manual panel', async () => {
+    const { grouping } = await show(empty());
+    await page.getByRole('button', { name: 'Group manually' }).click();
+    expect(grouping.mode).toBe('manual');
+    await expect
+      .element(page.getByRole('tab', { name: 'Manual Grouping' }))
+      .toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('explains instead to a reader without write access', async () => {
+    await show(empty({ canEdit: false }), { author: 'octocat' });
+    const note = page.getByRole('region', { name: 'No guided walkthrough' });
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      "@octocat hasn't created a guided walkthrough for this pull request. Ask them or someone with write access to this repository if you'd like one.",
+    );
+    await expect.element(invite()).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Generate with AI' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('explains without a name while the author is unknown', async () => {
+    await show(empty({ canEdit: false }));
+    const note = page.getByRole('region', { name: 'No guided walkthrough' });
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.replace(/\s+/g, ' ')).toContain(
+      'Ask its author or someone with write access to this repository',
+    );
+  });
+
+  it('shows saved groups, not the invitation', async () => {
+    await show(fakeApi());
+    await expect.element(sidebar()).toBeVisible();
+    await expect.element(invite()).not.toBeInTheDocument();
+  });
+
+  it('never invites after a failed load, including 503', async () => {
+    for (const status of [503, 502]) {
+      const { screen } = await show(
+        fakeApi({ groups: vi.fn(() => fail(status, 'Unavailable')) }),
+      );
+      await expect
+        .element(page.getByText(/Review groups couldn't be loaded/))
+        .toBeVisible();
+      expect(document.body.textContent).not.toContain('guided walkthrough');
+      expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+      screen.unmount();
+    }
+  });
+
+  it('waits for groups of the head on screen', async () => {
+    await show(empty({ headSha: 'head2' }));
+    expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+    await expect.element(invite()).not.toBeInTheDocument();
+  });
+
+  it('remembers a dismissal for this PR and head only', async () => {
+    const scope = 'acme/web#7';
+    const first = await show(empty(), { dismissScope: scope });
+    await page
+      .getByRole('button', { name: 'Dismiss walkthrough invitation' })
+      .click();
+    await expect.element(invite()).not.toBeInTheDocument();
+    expect(document.getElementById('file-src/api.ts')).not.toBeNull();
+    first.screen.unmount();
+
+    // Same PR and head after a reload: still dismissed.
+    const again = await show(empty(), { dismissScope: scope });
+    expect(document.body.textContent).not.toContain('guided walkthrough');
+    again.screen.unmount();
+
+    // Another PR: its own invitation.
+    const other = await show(empty(), { dismissScope: 'acme/web#8' });
+    await expect.element(invite()).toBeVisible();
+    other.screen.unmount();
+
+    // A fresh push: groups start over, and so does the invitation.
+    await show(empty({ headSha: 'head2' }), { dismissScope: scope }, 'head2');
+    await expect.element(invite()).toBeVisible();
   });
 });
 

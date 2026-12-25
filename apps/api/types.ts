@@ -474,6 +474,11 @@ export interface ReviewGroupsResponse {
   unassigned: string[];
   /** Number of files the PR changes. */
   totalFiles: number;
+  /**
+   * The caller may change these groups: they wrote the PR or can push to the
+   * repo. The write routes check this again; it only decides what to offer.
+   */
+  canEdit: boolean;
 }
 
 /** A file entry in a request. Omit both lines for the whole file. */

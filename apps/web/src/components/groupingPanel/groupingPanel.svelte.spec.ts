@@ -51,6 +51,7 @@ const groupsData = (groups: ReviewGroup[]): ReviewGroupsResponse => {
     groups,
     unassigned: files.map((f) => f.filename).filter((p) => !used.has(p)),
     totalFiles: files.length,
+    canEdit: true,
   };
 };
 
@@ -161,7 +162,7 @@ describe('grouping panels', () => {
   it('previews guided groups, says they are a fallback, and cancels without saving', async () => {
     const api = fakeApi([]);
     await setup(api);
-    await button('Create review groups').click();
+    await button('Generate with AI').click();
     await expect
       .element(page.getByRole('tab', { name: 'AI Guided Clustering' }))
       .toHaveAttribute('aria-selected', 'true');
@@ -182,7 +183,7 @@ describe('grouping panels', () => {
 
     await button('Cancel').click();
     expect(api.replaceGroups).not.toHaveBeenCalled();
-    await expect.element(button('Create review groups')).toBeVisible();
+    await expect.element(button('Generate with AI')).toBeVisible();
   });
 
   it('asks before replacing saved groups, then shows the saved result', async () => {
@@ -227,7 +228,7 @@ describe('grouping panels', () => {
       ),
     });
     await setup(api);
-    await button('Create review groups').click();
+    await button('Generate with AI').click();
     await button('Generate preview').click();
     await button('Generate Guided Diff').click();
     await expect
@@ -243,8 +244,11 @@ describe('grouping panels', () => {
   it('creates a group and adds a whole file and a line range to it', async () => {
     const api = fakeApi([]);
     await setup(api);
-    await button('Create review groups').click();
-    await page.getByRole('tab', { name: 'Manual Grouping' }).click();
+    await button('Group manually').click();
+    await expect
+      .element(page.getByRole('tab', { name: 'Manual Grouping' }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(api.generateGroups).not.toHaveBeenCalled();
 
     await page.getByRole('textbox', { name: 'New group name' }).fill('Backend');
     await button('Add Group').click();
@@ -274,8 +278,7 @@ describe('grouping panels', () => {
 
   it('only lets a deleted file be added whole', async () => {
     await setup(fakeApi([]));
-    await button('Create review groups').click();
-    await page.getByRole('tab', { name: 'Manual Grouping' }).click();
+    await button('Group manually').click();
     await page.getByRole('switch', { name: 'Select lines' }).click();
     await button('Diff preview of old.ts').click();
     await expect
