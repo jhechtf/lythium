@@ -197,7 +197,10 @@
                   ok: false,
                   error: { status: 409, message: 'Reload to comment.' },
                 },
-          ondone: () => drop(composers, key),
+          // Only its own: a newer composer may hold this line by now.
+          ondone: () => {
+            if (composers.get(key)?.app === app) drop(composers, key);
+          },
         },
       });
       composers.set(key, { target, host, app });
