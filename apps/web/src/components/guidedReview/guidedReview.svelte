@@ -1,7 +1,10 @@
 <script lang="ts" module>
   import type { DiffFile } from '@lythium/api/types';
   import type { ReviewWorkspaceProps } from '#components/reviewWorkspace/reviewWorkspace.svelte';
-  import type { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
+  import type {
+    GroupingEditor,
+    GroupingMode,
+  } from '#lib/review/groupingEditor.svelte.ts';
   import type { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
 
   export type GuidedReviewProps = {
@@ -15,12 +18,38 @@
     contextFiles?: ReviewWorkspaceProps['contextFiles'];
     /** Guided and manual grouping panels. Without it, groups can't be changed here. */
     grouping?: GroupingEditor;
+    /** GitHub login of the PR's author, for the read-only explanation. */
+    author?: string | null;
+    /**
+     * Names this PR (say `owner/repo#7`) so dismissing the walkthrough
+     * invitation is remembered for it, at the current head only. Without it,
+     * dismissing lasts until the page reloads.
+     */
+    dismissScope?: string;
   };
 
   const UNASSIGNED = 'unassigned';
+  const INVITE_DISMISSED = 'lythium:guided-invite-dismissed:';
+
+  function storedDismissal(key: string): boolean {
+    try {
+      return globalThis.localStorage?.getItem(INVITE_DISMISSED + key) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function storeDismissal(key: string) {
+    try {
+      globalThis.localStorage?.setItem(INVITE_DISMISSED + key, '1');
+    } catch {
+      // Private mode or storage off: dismissed until the page reloads.
+    }
+  }
 </script>
 
 <script lang="ts">
+  import { XIcon } from 'lucide-svelte';
   import { tick } from 'svelte';
   import Alert from '#components/alert/alert.svelte';
   import Button from '#components/button/button.svelte';
@@ -45,12 +74,21 @@
     viewedNotice,
     contextFiles,
     grouping,
+    author = null,
+    dismissScope,
   }: GuidedReviewProps = $props();
 
   /** The grouping panels replace the review until closed. */
   let editing = $state(false);
 
   function editGroups() {
+    editing = true;
+  }
+
+  /** Opens the grouping panels on one mode; AI only runs when asked there. */
+  function startGrouping(mode: GroupingMode) {
+    if (!grouping) return;
+    grouping.mode = mode;
     editing = true;
   }
 
@@ -76,6 +114,29 @@
     data ? unassignedEntries(data.unassigned, files) : [],
   );
   const reviewedIds = $derived(review.reviewedIds);
+
+  // No walkthrough yet: only after groups loaded, for the head on screen.
+  // A failed load (503 included) never invites setup.
+  const noWalkthrough = $derived(
+    !!data &&
+      data.groups.length === 0 &&
+      files.length > 0 &&
+      data.headSha === review.headSha,
+  );
+  /** The server says this viewer may set groups up (author or write access). */
+  const canSetUp = $derived(!!grouping && data?.canEdit === true);
+  /** A push gives a new key, so the invitation comes back for the new head. */
+  const inviteKey = $derived(`${dismissScope ?? ''}@${review.headSha}`);
+  let dismissedKey = $state<string | null>(null);
+  const inviteDismissed = $derived(
+    dismissedKey === inviteKey ||
+      (!!dismissScope && storedDismissal(inviteKey)),
+  );
+
+  function dismissInvite() {
+    dismissedKey = inviteKey;
+    if (dismissScope) storeDismissal(inviteKey);
+  }
 
   const selected = $derived.by(() => {
     if (picked === UNASSIGNED && unassigned.length > 0) return UNASSIGNED;
@@ -320,12 +381,59 @@
           })}
         </Alert>
       </div>
-    {:else if grouping && review.groups.state === 'ready' && groups.length === 0 && files.length > 0}
+    {:else if noWalkthrough && !inviteDismissed && canSetUp}
       <div class="fallback-notice">
-        <p class="no-groups">
-          This pull request has no review groups yet.
-          {@render retry('Create review groups', editGroups)}
-        </p>
+        <section class="invite" aria-labelledby="invite-title">
+          <div class="invite-text">
+            <h2 id="invite-title" class="invite-title">
+              Would you like to create a guided walkthrough for this PR?
+            </h2>
+            <p>
+              Group its changes so reviewers can work through them in order.
+              Nothing is generated until you ask.
+            </p>
+            <div class="invite-actions">
+              <Button variant="secondary" onclick={() => startGrouping('guided')}>
+                Generate with AI
+              </Button>
+              <Button variant="secondary" onclick={() => startGrouping('manual')}>
+                Group manually
+              </Button>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="custom dismiss"
+            aria-label="Dismiss walkthrough invitation"
+            onclick={dismissInvite}
+          >
+            <XIcon size="16" aria-hidden="true" />
+          </button>
+        </section>
+      </div>
+    {:else if noWalkthrough && !inviteDismissed && data?.canEdit === false}
+      <div class="fallback-notice">
+        <section class="invite" aria-label="No guided walkthrough">
+          <p class="invite-text">
+            {#if author}
+              @{author} hasn't created a guided walkthrough for this pull request.
+              Ask them or someone with write access to this repository if you'd
+              like one.
+            {:else}
+              No one has created a guided walkthrough for this pull request. Ask
+              its author or someone with write access to this repository if
+              you'd like one.
+            {/if}
+          </p>
+          <button
+            type="button"
+            class="custom dismiss"
+            aria-label="Dismiss"
+            onclick={dismissInvite}
+          >
+            <XIcon size="16" aria-hidden="true" />
+          </button>
+        </section>
       </div>
     {:else if groups.length > 0}
       <div class="fallback-notice">
@@ -359,10 +467,62 @@
     padding: --spacing(2) 15px;
   }
 
-  .retrying,
-  .no-groups {
+  .retrying {
     color: var(--color-muted-token);
     font-size: var(--text-sm);
+  }
+
+  .invite {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: --spacing(4);
+    padding: --spacing(4) --spacing(5);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-xl);
+    background-color: var(--color-card-token);
+    color: var(--color-on-card-token);
+    font-size: var(--text-sm);
+  }
+
+  .invite-title {
+    color: var(--color-on-card-token);
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-semibold);
+    line-height: normal;
+  }
+
+  .invite-text {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(2);
+    color: var(--color-muted-token);
+  }
+
+  .invite-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: --spacing(2);
+    padding-top: --spacing(1);
+  }
+
+  .dismiss {
+    flex-shrink: 0;
+    padding: --spacing(1);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--color-muted-token);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--color-on-card-token);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: 2px;
+    }
   }
 
   .editing {

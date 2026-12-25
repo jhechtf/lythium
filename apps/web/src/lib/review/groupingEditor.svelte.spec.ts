@@ -29,6 +29,7 @@ const groupsData = (
   groups,
   unassigned: ['b.ts'],
   totalFiles: 2,
+  canEdit: true,
 });
 
 const previewData = (

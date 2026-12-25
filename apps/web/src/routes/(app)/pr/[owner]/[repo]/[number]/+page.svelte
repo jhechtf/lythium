@@ -10,6 +10,7 @@
   import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
   import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
   import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
+  import { prHref } from '#lib/review/stackNav.ts';
 
   let { data } = $props();
 
@@ -87,6 +88,25 @@
       reviewed: review.reviewedIds.filter((id) => ids.has(id)).length,
     };
   });
+  // For the read-only "no walkthrough" note; it waits for the details.
+  let author = $state<string | null>(null);
+  $effect(() => {
+    const details = data.details;
+    author = null;
+    let current = true;
+    details.then((d) => {
+      if (current) author = d?.author ?? null;
+    });
+    return () => {
+      current = false;
+    };
+  });
+
+  // Where this PR sits in the stack `ly submit` linked, bottom to top.
+  const submitted = $derived(data.submittedStack ?? null);
+  const position = $derived(submitted ? submitted.indexOf(data.number) : -1);
+  const href = (n: number) => prHref(data.owner, data.repo, n, submitted);
+
   const pendingCount = $derived(
     review.comments.state === 'ready'
       ? (review.comments.data.pendingReview?.commentCount ?? 0)
@@ -127,14 +147,38 @@
     </div>
   </header>
 
-  {#if data.stack.length > 1}
+  {#if submitted && position >= 0}
+    <nav class="stack" aria-label="Submitted stack">
+      <span>PR {position + 1} of {submitted.length} in this stack</span>
+      <ol>
+        {#each submitted as n (n)}
+          <li>
+            <a
+              href={href(n)}
+              aria-current={n === data.number ? 'page' : undefined}
+            >
+              #{n}
+            </a>
+          </li>
+        {/each}
+      </ol>
+      <span class="step">
+        {#if position > 0}
+          <a href={href(submitted[position - 1])} rel="prev">← Previous</a>
+        {/if}
+        {#if position < submitted.length - 1}
+          <a href={href(submitted[position + 1])} rel="next">Next →</a>
+        {/if}
+      </span>
+    </nav>
+  {:else if data.stack.length > 1}
     <nav class="stack" aria-label="Stack">
       <span>Stack</span>
       <ol>
         {#each data.stack as { pr } (pr.number)}
           <li>
             <a
-              href="/pr/{data.owner}/{data.repo}/{pr.number}"
+              href={href(pr.number)}
               title={pr.title}
               aria-current={pr.number === data.number ? 'page' : undefined}
             >
@@ -156,6 +200,8 @@
         {viewedNotice}
         {contextFiles}
         {grouping}
+        {author}
+        dismissScope="{data.owner}/{data.repo}#{data.number}"
       />
       <PrInfoPanel details={data.details} checks={data.checks} />
     </div>
@@ -245,6 +291,16 @@
     & a[aria-current] {
       color: var(--text);
       font-weight: var(--font-weight-semibold);
+    }
+  }
+
+  .step {
+    display: flex;
+    gap: 12px;
+    margin-left: auto;
+
+    & a {
+      color: var(--link);
     }
   }
 
