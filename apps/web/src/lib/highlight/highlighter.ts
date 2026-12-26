@@ -118,12 +118,14 @@ export type DiffHighlighter = {
    * Proof of concept: rows as Shiki HTML, the only output Shiki runs
    * `transformers` on. All rows are tokenized as one text (null as an empty
    * line) and colors aren't contrast-checked, unlike `highlight`. Files
-   * without a grammar come out as plain text.
+   * without a grammar come out as plain text. Rejects when `signal` aborts
+   * before tokenizing starts.
    */
   renderRows(
     filename: string,
     rows: readonly (DiffRow | null)[],
     transformers: ShikiTransformer[],
+    options?: Pick<HighlightOptions, 'signal'>,
   ): Promise<string>;
 };
 
@@ -262,11 +264,12 @@ export async function createDiffHighlighter(
   };
 
   return {
-    async renderRows(filename, rows, transformers) {
+    async renderRows(filename, rows, transformers, { signal } = {}) {
       const lang = languageForFile(filename);
       const known = lang !== null && (await load(lang));
       // One task per hunk, or every mounted hunk tokenizes in one long task.
       await yieldToBrowser();
+      signal?.throwIfAborted();
       const html = shiki.codeToHtml(
         rows.map((row) => row?.code ?? '').join('\n'),
         {

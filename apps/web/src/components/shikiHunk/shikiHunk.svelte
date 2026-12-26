@@ -67,11 +67,15 @@
       .join('\n');
   });
 
+  // Compared as text, so a new file object with the same name doesn't run Shiki.
+  const name = $derived(filename);
+
   $effect(() => {
-    let current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     void placement;
     void attempt;
-    const name = filename;
+    const path = name;
     const lines = rows;
     const half = side;
     const transformers = [
@@ -79,9 +83,11 @@
     ];
     import('#lib/highlight/highlighter.ts')
       .then(({ getDiffHighlighter }) => getDiffHighlighter())
-      .then((highlighter) => highlighter.renderRows(name, lines, transformers))
+      .then((highlighter) =>
+        highlighter.renderRows(path, lines, transformers, { signal }),
+      )
       .then((result) => {
-        if (!current) return;
+        if (signal.aborted) return;
         // The redraw takes threads and composers out of the page and back in.
         const active = document.activeElement;
         focused =
@@ -93,14 +99,12 @@
         failed = false;
       })
       .catch(() => {
-        if (!current) return;
+        if (signal.aborted) return;
         // Back to the plain rows, saying that the comments are missing.
         html = null;
         failed = true;
       });
-    return () => {
-      current = false;
-    };
+    return () => controller.abort();
   });
 
   function drop(mounts: Map<string, Mounted>, key: string) {

@@ -70,8 +70,11 @@
     if (checked) open = false;
   }
 
+  // Compared as text, so a refreshed `file` with the same patch keeps its rows
+  // and isn't highlighted again.
+  const patch = $derived(file.patch);
   // Rows only exist while the card is open, so collapsed files cost nothing.
-  const hunks = $derived(open ? parsePatch(file.patch) : []);
+  const hunks = $derived(open ? parsePatch(patch) : []);
 
   // Rows render as plain text first, then pick up syntax tokens as they load.
   const tokens = $derived(rowTokenSlots(hunks));

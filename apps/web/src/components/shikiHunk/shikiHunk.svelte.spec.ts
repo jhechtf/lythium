@@ -65,10 +65,28 @@ describe('inline comments in DiffCard', () => {
     const calls = renderRows.mock.calls.length;
     const reply = { ...first.comments[0], id: 'C_reply', body: 'A reply' };
     await rerender({
+      // Refreshed data brings a new object for the same file.
+      file: { ...file },
       threads: [{ ...first, comments: [...first.comments, reply] }],
     });
     await expect.element(page.getByText('A reply')).toBeVisible();
+    // Another render would only reach the highlighter a few tasks later.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(renderRows).toHaveBeenCalledTimes(calls);
+  });
+
+  it('cancels pending highlighting when it is unmounted', async () => {
+    const renderRows = vi
+      .spyOn(await getDiffHighlighter(), 'renderRows')
+      .mockReturnValue(new Promise(() => {}));
+    const { unmount } = await render(DiffCard, { file, threads: [] });
+    await expect.poll(() => renderRows.mock.calls.length).toBeGreaterThan(0);
+    const signals = renderRows.mock.calls.map(
+      ([, , , options]) => options?.signal,
+    );
+    expect(signals.every((signal) => signal?.aborted === false)).toBe(true);
+    await unmount();
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
   });
 
   it('keeps an open draft, and focus, when its hunk is redrawn', async () => {
