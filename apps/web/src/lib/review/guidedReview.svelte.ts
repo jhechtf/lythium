@@ -1,5 +1,6 @@
 import type {
   CreateReviewCommentRequest,
+  PendingReview,
   ReviewCommentsResponse,
   ReviewGroupsResponse,
   ReviewProgressResponse,
@@ -20,17 +21,36 @@ function loaded<T>(result: ApiResult<T>): Loadable<T> {
     : { state: 'error', error: result.error };
 }
 
-/** The same threads once the pending review is submitted. */
-function published(data: ReviewCommentsResponse): ReviewCommentsResponse {
+/**
+ * The draft after one more comment. Overlapping saves can each count from the
+ * same earlier draft, so the count never drops below what is shown plus one.
+ */
+function afterWrite(
+  shown: PendingReview | null,
+  saved: PendingReview,
+): PendingReview {
+  if (shown?.id !== saved.id) return saved;
+  const commentCount = Math.max(saved.commentCount, shown.commentCount + 1);
+  return { ...saved, commentCount };
+}
+
+/** The same threads once review `id` is submitted; a newer draft stays pending. */
+function published(
+  data: ReviewCommentsResponse,
+  id: string,
+): ReviewCommentsResponse {
+  const done = (reviewId: string | null) => reviewId === id;
   return {
     ...data,
-    pendingReview: null,
+    pendingReview: data.pendingReview?.id === id ? null : data.pendingReview,
     files: data.files.map((f) => ({
       ...f,
       threads: f.threads.map((t) => ({
         ...t,
-        pending: false,
-        comments: t.comments.map((c) => ({ ...c, pending: false })),
+        pending: t.pending && !done(t.comments[0]?.reviewId ?? null),
+        comments: t.comments.map((c) =>
+          done(c.reviewId) ? { ...c, pending: false } : c,
+        ),
       })),
     })),
   };
@@ -186,7 +206,11 @@ export class GuidedReviewState {
                 : f,
             )
           : [...data.files, { path: thread.path, threads: [thread] }];
-        return { ...data, files, pendingReview };
+        return {
+          ...data,
+          files,
+          pendingReview: afterWrite(data.pendingReview, pendingReview),
+        };
       });
     }
     return result;
@@ -198,7 +222,10 @@ export class GuidedReviewState {
     if (result.ok) {
       this.updateComments((data) => ({
         ...data,
-        pendingReview: result.data.pendingReview,
+        pendingReview: afterWrite(
+          data.pendingReview,
+          result.data.pendingReview,
+        ),
         files: data.files.map((f) => ({
           ...f,
           threads: f.threads.map((t) =>
@@ -214,6 +241,11 @@ export class GuidedReviewState {
 
   /** Finish Review: submits the pending review, which publishes its comments. */
   async finish(req: Omit<SubmitReviewRequest, 'commitId'>) {
+    // The draft being submitted; comments saved meanwhile may start another.
+    const submitted =
+      this.comments.state === 'ready'
+        ? this.comments.data.pendingReview?.id
+        : undefined;
     const result = await this.api.submitReview({
       ...req,
       commitId: this.headSha,
@@ -221,8 +253,11 @@ export class GuidedReviewState {
     if (result.ok) {
       // Its comments are published now, even if the reload below fails.
       const shown = this.comments;
-      if (result.data.fromPending && shown.state === 'ready') {
-        this.comments = { state: 'ready', data: published(shown.data) };
+      if (result.data.fromPending && submitted && shown.state === 'ready') {
+        this.comments = {
+          state: 'ready',
+          data: published(shown.data, submitted),
+        };
       }
       void this.loadComments();
     }

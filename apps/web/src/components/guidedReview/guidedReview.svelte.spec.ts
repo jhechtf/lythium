@@ -4,6 +4,7 @@ import type {
   ReviewGroupsResponse,
   ReviewProgressResponse,
   ReviewThread,
+  SubmitReviewResponse,
 } from '@lythium/api/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -499,7 +500,11 @@ describe('GuidedReviewState comments and Finish Review', () => {
     const pendingThread = {
       ...thread,
       pending: true,
-      comments: thread.comments.map((c) => ({ ...c, pending: true })),
+      comments: thread.comments.map((c) => ({
+        ...c,
+        pending: true,
+        reviewId: 'PRR_9',
+      })),
     };
     const api = fakeApi({
       comments: vi.fn(() =>
@@ -535,6 +540,97 @@ describe('GuidedReviewState comments and Finish Review', () => {
     expect(shown.id).toBe(thread.id);
     expect(shown.pending).toBe(false);
     expect(shown.comments.every((c) => !c.pending)).toBe(true);
+  });
+
+  it('counts both of two overlapping saves to one pending review', async () => {
+    // Both answers saw the draft before the other save: each says 1.
+    const draft = { id: 'PRR_9', commitId: HEAD, commentCount: 1 };
+    const created = (id: string, line: number) => ({
+      ...thread,
+      id,
+      line,
+      pending: true,
+    });
+    const createComment = vi
+      .fn<GuidedApi['createComment']>()
+      .mockImplementationOnce(() =>
+        ok({ thread: created('PRRT_2', 1), pendingReview: draft }),
+      )
+      .mockImplementationOnce(() =>
+        ok({ thread: created('PRRT_3', 2), pendingReview: draft }),
+      );
+    const review = new GuidedReviewState(fakeApi({ createComment }), HEAD);
+    await review.loadComments();
+    const save = (line: number) =>
+      review.addComment({ path: 'src/api.ts', line, side: 'RIGHT', body: 'x' });
+    await Promise.all([save(1), save(2)]);
+    if (review.comments.state !== 'ready') throw new Error('not ready');
+    expect(review.comments.data.pendingReview?.commentCount).toBe(2);
+  });
+
+  it('keeps a comment saved during Finish Review pending', async () => {
+    const asPending = (t: typeof thread, id: string, reviewId: string) => ({
+      ...t,
+      id,
+      pending: true,
+      comments: t.comments.map((c) => ({ ...c, pending: true, reviewId })),
+    });
+    const older = asPending(thread, 'PRRT_1', 'PRR_1');
+    const newer = { ...asPending(thread, 'PRRT_2', 'PRR_2'), line: 1 };
+    const successor = { id: 'PRR_2', commitId: HEAD, commentCount: 1 };
+    let answer = () => {};
+    const api = fakeApi({
+      comments: vi.fn(() =>
+        ok({
+          ...commentsData(),
+          files: [{ path: 'src/api.ts', threads: [older] }],
+          pendingReview: { id: 'PRR_1', commitId: HEAD, commentCount: 1 },
+        }),
+      ),
+      createComment: vi.fn(() =>
+        ok({ thread: newer, pendingReview: successor }),
+      ),
+      submitReview: vi.fn(
+        () =>
+          new Promise<ApiResult<SubmitReviewResponse>>((resolve) => {
+            answer = () =>
+              resolve({
+                ok: true,
+                data: {
+                  id: 1,
+                  state: 'COMMENTED',
+                  body: null,
+                  commitId: HEAD,
+                  htmlUrl: null,
+                  submittedAt: null,
+                  fromPending: true,
+                },
+              });
+          }),
+      ),
+    });
+    const review = new GuidedReviewState(api, HEAD);
+    await review.loadComments();
+    vi.mocked(api.comments).mockImplementation(() => fail(502, 'No answer'));
+    const finishing = review.finish({ event: 'COMMENT' });
+    await review.addComment({
+      path: 'src/api.ts',
+      line: 1,
+      side: 'RIGHT',
+      body: 'Late',
+    });
+    answer();
+    await finishing;
+    await vi.waitFor(() =>
+      expect(review.commentsError?.message).toBe('No answer'),
+    );
+    if (review.comments.state !== 'ready') throw new Error('not ready');
+    const { data } = review.comments;
+    expect(data.pendingReview).toEqual(successor);
+    const byId = new Map(data.files[0].threads.map((t) => [t.id, t]));
+    expect(byId.get('PRRT_1')?.pending).toBe(false);
+    expect(byId.get('PRRT_2')?.pending).toBe(true);
+    expect(byId.get('PRRT_2')?.comments.every((c) => c.pending)).toBe(true);
   });
 
   it('publishes only through Finish Review, then reloads the threads', async () => {
