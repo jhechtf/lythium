@@ -22,16 +22,31 @@ function loaded<T>(result: ApiResult<T>): Loadable<T> {
 }
 
 /**
- * The draft after one more comment. Overlapping saves can each count from the
- * same earlier draft, so the count never drops below what is shown plus one.
+ * Takes a write's draft, counting each of its comments shown here once:
+ * answers to overlapping writes can each count from the same earlier draft.
  */
-function afterWrite(
-  shown: PendingReview | null,
-  saved: PendingReview,
-): PendingReview {
-  if (shown?.id !== saved.id) return saved;
-  const commentCount = Math.max(saved.commentCount, shown.commentCount + 1);
-  return { ...saved, commentCount };
+function withDraft(
+  data: ReviewCommentsResponse,
+  draft: PendingReview,
+): ReviewCommentsResponse {
+  const ids = new Set(
+    data.files.flatMap((f) =>
+      f.threads.flatMap((t) =>
+        t.comments
+          .filter((c) => c.pending && c.reviewId === draft.id)
+          .map((c) => c.id),
+      ),
+    ),
+  );
+  const commentCount = Math.max(draft.commentCount, ids.size);
+  return { ...data, pendingReview: { ...draft, commentCount } };
+}
+
+/** `items` with `item` in place of the one with its id, or added at the end. */
+function upsert<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((i) => i.id === item.id)
+    ? items.map((i) => (i.id === item.id ? item : i))
+    : [...items, item];
 }
 
 /** The same threads once review `id` is submitted; a newer draft stays pending. */
@@ -199,18 +214,15 @@ export class GuidedReviewState {
     if (result.ok) {
       this.updateComments((data) => {
         const { thread, pendingReview } = result.data;
+        // A refresh may already have it.
         const files = data.files.some((f) => f.path === thread.path)
           ? data.files.map((f) =>
               f.path === thread.path
-                ? { ...f, threads: [...f.threads, thread] }
+                ? { ...f, threads: upsert(f.threads, thread) }
                 : f,
             )
           : [...data.files, { path: thread.path, threads: [thread] }];
-        return {
-          ...data,
-          files,
-          pendingReview: afterWrite(data.pendingReview, pendingReview),
-        };
+        return withDraft({ ...data, files }, pendingReview);
       });
     }
     return result;
@@ -220,21 +232,23 @@ export class GuidedReviewState {
   async reply(threadId: string, body: string) {
     const result = await this.api.reply(threadId, body);
     if (result.ok) {
-      this.updateComments((data) => ({
-        ...data,
-        pendingReview: afterWrite(
-          data.pendingReview,
-          result.data.pendingReview,
+      const { comment, pendingReview } = result.data;
+      this.updateComments((data) =>
+        withDraft(
+          {
+            ...data,
+            files: data.files.map((f) => ({
+              ...f,
+              threads: f.threads.map((t) =>
+                t.id === result.data.threadId
+                  ? { ...t, comments: upsert(t.comments, comment) }
+                  : t,
+              ),
+            })),
+          },
+          pendingReview,
         ),
-        files: data.files.map((f) => ({
-          ...f,
-          threads: f.threads.map((t) =>
-            t.id === result.data.threadId
-              ? { ...t, comments: [...t.comments, result.data.comment] }
-              : t,
-          ),
-        })),
-      }));
+      );
     }
     return result;
   }

@@ -1,5 +1,6 @@
 import type {
   DiffFile,
+  PendingReview,
   ReviewCommentsResponse,
   ReviewGroupsResponse,
   ReviewProgressResponse,
@@ -550,6 +551,12 @@ describe('GuidedReviewState comments and Finish Review', () => {
       id,
       line,
       pending: true,
+      comments: thread.comments.map((c) => ({
+        ...c,
+        id: `${id}_C`,
+        pending: true,
+        reviewId: 'PRR_9',
+      })),
     });
     const createComment = vi
       .fn<GuidedApi['createComment']>()
@@ -566,6 +573,73 @@ describe('GuidedReviewState comments and Finish Review', () => {
     await Promise.all([save(1), save(2)]);
     if (review.comments.state !== 'ready') throw new Error('not ready');
     expect(review.comments.data.pendingReview?.commentCount).toBe(2);
+  });
+
+  it('does not count or show twice a comment a refresh already has', async () => {
+    const pendingOf = (id: string, line: number) => ({
+      ...thread,
+      id,
+      line,
+      pending: true,
+      comments: thread.comments.map((c) => ({
+        ...c,
+        id: `${id}_C`,
+        pending: true,
+        reviewId: 'PRR_9',
+      })),
+    });
+    const first = pendingOf('PRRT_1', 4);
+    const saved = pendingOf('PRRT_2', 1);
+    const snapshot = (threads: ReviewThread[], commentCount: number) => ({
+      ...commentsData(),
+      files: [{ path: 'src/api.ts', threads }],
+      pendingReview: { id: 'PRR_9', commitId: HEAD, commentCount },
+    });
+    let answer = () => {};
+    const api = fakeApi({
+      comments: vi.fn(() => ok(snapshot([first], 1))),
+      createComment: vi.fn(
+        () =>
+          new Promise<
+            ApiResult<{ thread: ReviewThread; pendingReview: PendingReview }>
+          >((resolve) => {
+            answer = () =>
+              resolve({
+                ok: true,
+                data: {
+                  thread: saved,
+                  pendingReview: {
+                    id: 'PRR_9',
+                    commitId: HEAD,
+                    commentCount: 2,
+                  },
+                },
+              });
+          }),
+      ),
+    });
+    const review = new GuidedReviewState(api, HEAD);
+    await review.loadComments();
+    const saving = review.addComment({
+      path: 'src/api.ts',
+      line: 1,
+      side: 'RIGHT',
+      body: 'x',
+    });
+    // The refresh sees the comment before its save answers.
+    vi.mocked(api.comments).mockImplementation(() =>
+      ok(snapshot([first, saved], 2)),
+    );
+    await review.loadComments();
+    answer();
+    await saving;
+    if (review.comments.state !== 'ready') throw new Error('not ready');
+    const { data } = review.comments;
+    expect(data.pendingReview?.commentCount).toBe(2);
+    expect(data.files[0].threads.map((t) => t.id)).toEqual([
+      'PRRT_1',
+      'PRRT_2',
+    ]);
   });
 
   it('keeps a comment saved during Finish Review pending', async () => {
