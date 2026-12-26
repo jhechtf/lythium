@@ -707,6 +707,182 @@ describe('GuidedReviewState comments and Finish Review', () => {
     expect(byId.get('PRRT_2')?.comments.every((c) => c.pending)).toBe(true);
   });
 
+  describe('saves that overlap a refresh or Finish Review', () => {
+    type Created = ApiResult<{
+      thread: ReviewThread;
+      pendingReview: PendingReview;
+    }>;
+    const draft = (commentCount: number, id = 'PRR_9'): PendingReview => ({
+      id,
+      commitId: HEAD,
+      commentCount,
+    });
+    const pendingThread = (id: string, reviewId = 'PRR_9'): ReviewThread => ({
+      ...thread,
+      id,
+      pending: true,
+      comments: [
+        { ...thread.comments[0], id: `${id}_C`, pending: true, reviewId },
+      ],
+    });
+    const snapshot = (
+      threads: ReviewThread[],
+      pendingReview: PendingReview | null,
+      truncated = false,
+    ): ReviewCommentsResponse => ({
+      headSha: HEAD,
+      files: [{ path: 'src/api.ts', threads }],
+      pendingReview,
+      truncated,
+    });
+    const submitted = (): Promise<ApiResult<SubmitReviewResponse>> =>
+      ok({
+        id: 1,
+        state: 'COMMENTED',
+        body: null,
+        commitId: HEAD,
+        htmlUrl: null,
+        submittedAt: null,
+        fromPending: true,
+      });
+    const add = (review: GuidedReviewState) =>
+      review.addComment({
+        path: 'src/api.ts',
+        line: 2,
+        side: 'RIGHT',
+        body: 'x',
+      });
+    const shown = (review: GuidedReviewState) => {
+      if (review.comments.state !== 'ready') throw new Error('not ready');
+      const { pendingReview, files } = review.comments.data;
+      return { pendingReview, threads: files[0].threads };
+    };
+
+    it('counts pending comments a truncated read left out', async () => {
+      const createComment = vi
+        .fn<GuidedApi['createComment']>()
+        .mockImplementationOnce(() =>
+          ok({ thread: pendingThread('PRRT_2'), pendingReview: draft(2) }),
+        )
+        .mockImplementationOnce(() =>
+          ok({ thread: pendingThread('PRRT_3'), pendingReview: draft(2) }),
+        );
+      const comments = vi.fn(() => ok(snapshot([thread], draft(1), true)));
+      const review = new GuidedReviewState(
+        fakeApi({ comments, createComment }),
+        HEAD,
+      );
+      await review.loadComments();
+      await Promise.all([add(review), add(review)]);
+      expect(shown(review).pendingReview?.commentCount).toBe(3);
+    });
+
+    it('counts two saves once each when their answers arrive in reverse', async () => {
+      const first = deferred<Created>();
+      const second = deferred<Created>();
+      const createComment = vi
+        .fn<GuidedApi['createComment']>()
+        .mockImplementationOnce(() => first.promise)
+        .mockImplementationOnce(() => second.promise);
+      const review = new GuidedReviewState(fakeApi({ createComment }), HEAD);
+      await review.loadComments();
+      const saves = [add(review), add(review)];
+      second.resolve({
+        ok: true,
+        data: { thread: pendingThread('PRRT_3'), pendingReview: draft(2) },
+      });
+      await saves[1];
+      first.resolve({
+        ok: true,
+        data: { thread: pendingThread('PRRT_2'), pendingReview: draft(1) },
+      });
+      await saves[0];
+      expect(shown(review).pendingReview?.commentCount).toBe(2);
+    });
+
+    it('keeps replies a refresh read before the thread was answered', async () => {
+      const answer = deferred<Created>();
+      const review = new GuidedReviewState(
+        fakeApi({ createComment: vi.fn(() => answer.promise) }),
+        HEAD,
+      );
+      await review.loadComments();
+      const saving = add(review);
+      const saved = pendingThread('PRRT_2');
+      const reply = { ...saved.comments[0], id: 'PRRC_reply', body: 'Reply' };
+      const refreshed = { ...saved, comments: [...saved.comments, reply] };
+      vi.mocked(review.api.comments).mockImplementation(() =>
+        ok(snapshot([refreshed], draft(2))),
+      );
+      await review.loadComments();
+      answer.resolve({
+        ok: true,
+        data: { thread: saved, pendingReview: draft(1) },
+      });
+      await saving;
+      expect(shown(review).threads).toEqual([refreshed]);
+      expect(shown(review).pendingReview?.commentCount).toBe(2);
+    });
+
+    it('does not bring back a submitted draft when a save answers late', async () => {
+      const answer = deferred<Created>();
+      const successor = draft(1, 'PRR_10');
+      const api = fakeApi({
+        comments: vi.fn(() =>
+          ok(snapshot([pendingThread('PRRT_1')], draft(1))),
+        ),
+        createComment: vi.fn(() => answer.promise),
+        submitReview: vi.fn(submitted),
+      });
+      const review = new GuidedReviewState(api, HEAD);
+      await review.loadComments();
+      const saving = add(review);
+      vi.mocked(api.comments).mockImplementation(() =>
+        ok(snapshot([pendingThread('PRRT_3', 'PRR_10')], successor)),
+      );
+      await review.finish({ event: 'COMMENT' });
+      await vi.waitFor(() =>
+        expect(shown(review).pendingReview).toEqual(successor),
+      );
+      // Even if the reload that follows fails.
+      vi.mocked(api.comments).mockImplementation(() => fail(502, 'No answer'));
+      answer.resolve({
+        ok: true,
+        data: { thread: pendingThread('PRRT_2'), pendingReview: draft(2) },
+      });
+      await saving;
+      await vi.waitFor(() =>
+        expect(review.commentsError?.message).toBe('No answer'),
+      );
+      expect(shown(review).pendingReview).toEqual(successor);
+      expect(shown(review).threads.map((t) => [t.id, t.pending])).toEqual([
+        ['PRRT_3', true],
+        ['PRRT_2', false],
+      ]);
+    });
+
+    it('reloads after a late save to a draft it never showed', async () => {
+      const answer = deferred<Created>();
+      const api = fakeApi({
+        createComment: vi.fn(() => answer.promise),
+        submitReview: vi.fn(submitted),
+      });
+      const review = new GuidedReviewState(api, HEAD);
+      await review.loadComments();
+      const saving = add(review);
+      await review.finish({ event: 'APPROVE' });
+      await vi.waitFor(() => expect(api.comments).toHaveBeenCalledTimes(2));
+      await new Promise((resolve) => setTimeout(resolve));
+      answer.resolve({
+        ok: true,
+        data: { thread: pendingThread('PRRT_2'), pendingReview: draft(1) },
+      });
+      await saving;
+      await vi.waitFor(() => expect(shown(review).pendingReview).toBeNull());
+      expect(api.comments).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it('publishes only through Finish Review, then reloads the threads', async () => {
     const api = fakeApi({
       submitReview: vi.fn(() =>

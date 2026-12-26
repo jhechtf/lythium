@@ -21,32 +21,25 @@ function loaded<T>(result: ApiResult<T>): Loadable<T> {
     : { state: 'error', error: result.error };
 }
 
-/**
- * Takes a write's draft, counting each of its comments shown here once:
- * answers to overlapping writes can each count from the same earlier draft.
- */
-function withDraft(
-  data: ReviewCommentsResponse,
-  draft: PendingReview,
-): ReviewCommentsResponse {
-  const ids = new Set(
+/** Ids of the comments shown here that are pending in review `id`. */
+function shownPending(data: ReviewCommentsResponse, id: string): Set<string> {
+  return new Set(
     data.files.flatMap((f) =>
       f.threads.flatMap((t) =>
         t.comments
-          .filter((c) => c.pending && c.reviewId === draft.id)
+          .filter((c) => c.pending && c.reviewId === id)
           .map((c) => c.id),
       ),
     ),
   );
-  const commentCount = Math.max(draft.commentCount, ids.size);
-  return { ...data, pendingReview: { ...draft, commentCount } };
 }
 
-/** `items` with `item` in place of the one with its id, or added at the end. */
-function upsert<T extends { id: string }>(items: T[], item: T): T[] {
-  return items.some((i) => i.id === item.id)
-    ? items.map((i) => (i.id === item.id ? item : i))
-    : [...items, item];
+/**
+ * `items`, with `item` at the end unless its id is there already. One that's
+ * there came from a refresh after the write, so it's at least as new.
+ */
+function withItem<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((i) => i.id === item.id) ? items : [...items, item];
 }
 
 /** The same threads once review `id` is submitted; a newer draft stays pending. */
@@ -94,6 +87,15 @@ export class GuidedReviewState {
   /** Counts comment reads, so only the newest one's answer is used. */
   private commentsRead = 0;
   private readingComments = false;
+  /**
+   * The draft in the last read, and how many of its comments that read counted
+   * but didn't list, e.g. because it was truncated.
+   */
+  private unlisted: { id: string; count: number } | null = null;
+  /** Drafts Finish Review published; a late answer may still name one. */
+  private submittedDrafts = new Set<string>();
+  /** Counts submitted reviews, to spot writes that one overtook. */
+  private submits = 0;
 
   constructor(api: GuidedApi, headSha: string) {
     this.api = api;
@@ -163,6 +165,16 @@ export class GuidedReviewState {
     const refresh = this.comments.state === 'ready';
     this.commentsError = refresh && !result.ok ? result.error : null;
     if (result.ok || !refresh) this.comments = loaded(result);
+    if (result.ok) {
+      const draft = result.data.pendingReview;
+      this.unlisted = draft && {
+        id: draft.id,
+        count: Math.max(
+          0,
+          draft.commentCount - shownPending(result.data, draft.id).size,
+        ),
+      };
+    }
   }
 
   /** Saves the reviewer's mark on a group; true once the API has it. */
@@ -207,22 +219,23 @@ export class GuidedReviewState {
 
   /** Starts a thread in the reviewer's pending review; it stays unpublished. */
   async addComment(req: Omit<CreateReviewCommentRequest, 'commitId'>) {
+    const { submits } = this;
     const result = await this.api.createComment({
       ...req,
       commitId: this.headSha,
     });
     if (result.ok) {
-      this.updateComments((data) => {
+      this.updateComments(submits, (data) => {
         const { thread, pendingReview } = result.data;
         // A refresh may already have it.
         const files = data.files.some((f) => f.path === thread.path)
           ? data.files.map((f) =>
               f.path === thread.path
-                ? { ...f, threads: upsert(f.threads, thread) }
+                ? { ...f, threads: withItem(f.threads, thread) }
                 : f,
             )
           : [...data.files, { path: thread.path, threads: [thread] }];
-        return withDraft({ ...data, files }, pendingReview);
+        return this.withDraft({ ...data, files }, pendingReview);
       });
     }
     return result;
@@ -230,18 +243,19 @@ export class GuidedReviewState {
 
   /** Replies in the reviewer's pending review; it stays unpublished. */
   async reply(threadId: string, body: string) {
+    const { submits } = this;
     const result = await this.api.reply(threadId, body);
     if (result.ok) {
       const { comment, pendingReview } = result.data;
-      this.updateComments((data) =>
-        withDraft(
+      this.updateComments(submits, (data) =>
+        this.withDraft(
           {
             ...data,
             files: data.files.map((f) => ({
               ...f,
               threads: f.threads.map((t) =>
                 t.id === result.data.threadId
-                  ? { ...t, comments: upsert(t.comments, comment) }
+                  ? { ...t, comments: withItem(t.comments, comment) }
                   : t,
               ),
             })),
@@ -265,26 +279,51 @@ export class GuidedReviewState {
       commitId: this.headSha,
     });
     if (result.ok) {
+      this.submits++;
       // Its comments are published now, even if the reload below fails.
       const shown = this.comments;
-      if (result.data.fromPending && submitted && shown.state === 'ready') {
-        this.comments = {
-          state: 'ready',
-          data: published(shown.data, submitted),
-        };
+      if (result.data.fromPending && submitted) {
+        this.submittedDrafts.add(submitted);
+        if (shown.state === 'ready') {
+          this.comments = {
+            state: 'ready',
+            data: published(shown.data, submitted),
+          };
+        }
       }
       void this.loadComments();
     }
     return result;
   }
 
+  /**
+   * Takes a write's draft, counting each of its comments once: answers to
+   * overlapping writes can each count from the same earlier draft.
+   */
+  private withDraft(
+    data: ReviewCommentsResponse,
+    draft: PendingReview,
+  ): ReviewCommentsResponse {
+    // Submitted before this answer arrived: the comment is public by now.
+    if (this.submittedDrafts.has(draft.id)) return published(data, draft.id);
+    const unlisted = this.unlisted?.id === draft.id ? this.unlisted.count : 0;
+    const known = unlisted + shownPending(data, draft.id).size;
+    const commentCount = Math.max(draft.commentCount, known);
+    return { ...data, pendingReview: { ...draft, commentCount } };
+  }
+
+  /** Applies a write that started when `submits` reviews had been submitted. */
   private updateComments(
+    submits: number,
     change: (data: ReviewCommentsResponse) => ReviewCommentsResponse,
   ) {
     if (this.comments.state === 'ready') {
       this.comments = { state: 'ready', data: change(this.comments.data) };
-      // The read under way may predate this change: replace it.
-      if (this.readingComments) void this.loadComments();
+      // The read under way may predate this change: replace it. After a submit
+      // meanwhile, only a read can tell whether the write's draft is still open.
+      if (this.readingComments || submits !== this.submits) {
+        void this.loadComments();
+      }
     } else {
       void this.loadComments();
     }
