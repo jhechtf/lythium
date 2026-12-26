@@ -274,6 +274,24 @@ describe('GuidedReview', () => {
     expect(document.body.textContent).not.toContain("couldn't be loaded");
   });
 
+  it('says when only some comments could be read, in the file tree', async () => {
+    await setup(
+      fakeApi({
+        groups: vi.fn(() =>
+          ok({
+            ...groupsData(),
+            groups: [],
+            unassigned: files.map((f) => f.filename),
+          }),
+        ),
+        comments: vi.fn(() => ok({ ...commentsData(), truncated: true })),
+      }),
+    );
+    await expect
+      .element(page.getByText(/Only some review comments could be read/))
+      .toBeVisible();
+  });
+
   it('falls back to the file tree and says so when groups fail', async () => {
     const groups = vi
       .fn<GuidedApi['groups']>()
@@ -475,6 +493,48 @@ describe('GuidedReviewState comments and Finish Review', () => {
     vi.mocked(api.comments).mockImplementation(() => ok(commentsData()));
     await review.loadComments();
     expect(review.commentsError).toBeNull();
+  });
+
+  it('clears pending marks once Finish Review publishes, even if the reload fails', async () => {
+    const pendingThread = {
+      ...thread,
+      pending: true,
+      comments: thread.comments.map((c) => ({ ...c, pending: true })),
+    };
+    const api = fakeApi({
+      comments: vi.fn(() =>
+        ok({
+          ...commentsData(),
+          files: [{ path: 'src/api.ts', threads: [pendingThread] }],
+          pendingReview: { id: 'PRR_9', commitId: HEAD, commentCount: 1 },
+        }),
+      ),
+      submitReview: vi.fn(() =>
+        ok({
+          id: 1,
+          state: 'COMMENTED',
+          body: null,
+          commitId: HEAD,
+          htmlUrl: null,
+          submittedAt: null,
+          fromPending: true,
+        }),
+      ),
+    });
+    const review = new GuidedReviewState(api, HEAD);
+    await review.loadComments();
+    vi.mocked(api.comments).mockImplementation(() => fail(502, 'No answer'));
+    await review.finish({ event: 'COMMENT' });
+    await vi.waitFor(() =>
+      expect(review.commentsError?.message).toBe('No answer'),
+    );
+    if (review.comments.state !== 'ready') throw new Error('not ready');
+    const { data } = review.comments;
+    expect(data.pendingReview).toBeNull();
+    const [shown] = data.files[0].threads;
+    expect(shown.id).toBe(thread.id);
+    expect(shown.pending).toBe(false);
+    expect(shown.comments.every((c) => !c.pending)).toBe(true);
   });
 
   it('publishes only through Finish Review, then reloads the threads', async () => {

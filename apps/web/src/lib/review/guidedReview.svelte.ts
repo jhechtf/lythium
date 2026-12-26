@@ -20,6 +20,22 @@ function loaded<T>(result: ApiResult<T>): Loadable<T> {
     : { state: 'error', error: result.error };
 }
 
+/** The same threads once the pending review is submitted. */
+function published(data: ReviewCommentsResponse): ReviewCommentsResponse {
+  return {
+    ...data,
+    pendingReview: null,
+    files: data.files.map((f) => ({
+      ...f,
+      threads: f.threads.map((t) => ({
+        ...t,
+        pending: false,
+        comments: t.comments.map((c) => ({ ...c, pending: false })),
+      })),
+    })),
+  };
+}
+
 /**
  * Guided review state for one PR at the head sha the page's diff was read
  * at: its groups, the reviewer's own progress, and the review threads
@@ -202,7 +218,14 @@ export class GuidedReviewState {
       ...req,
       commitId: this.headSha,
     });
-    if (result.ok) void this.loadComments();
+    if (result.ok) {
+      // Its comments are published now, even if the reload below fails.
+      const shown = this.comments;
+      if (result.data.fromPending && shown.state === 'ready') {
+        this.comments = { state: 'ready', data: published(shown.data) };
+      }
+      void this.loadComments();
+    }
     return result;
   }
 

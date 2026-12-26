@@ -123,6 +123,10 @@
     }
   }
 
+  const truncated = $derived(
+    review.comments.state === 'ready' && review.comments.data.truncated,
+  );
+
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
 </script>
@@ -148,6 +152,11 @@
       Review comments couldn't be refreshed, so they may be out of date:
       {review.commentsError.message}.
       {@render retry('Try again', () => review.loadComments())}
+    </Alert>
+  {:else if truncated}
+    <Alert variant="warning">
+      Only some review comments could be read, so a line without comments may
+      still have some on GitHub.
     </Alert>
   {/if}
 {/snippet}
@@ -350,7 +359,7 @@
         </button>
       </div>
     {/if}
-    {#if review.stale || review.comments.state === 'error' || review.commentsError}
+    {#if review.stale || review.comments.state === 'error' || review.commentsError || truncated}
       <div class="fallback-notice">{@render commentNotices()}</div>
     {/if}
     <ReviewWorkspace
