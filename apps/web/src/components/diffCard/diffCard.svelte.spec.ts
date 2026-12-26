@@ -336,4 +336,37 @@ describe('DiffCard', () => {
       await expect.element(checkbox()).toHaveAttribute('aria-disabled', 'true');
     });
   });
+
+  it.each([
+    ['unified', undefined],
+    ['split', undefined],
+    ['unified', []],
+    ['split', []],
+  ] as const)(
+    'keeps the sticky title above the %s rows (threads: %j)',
+    async (layout, threads) => {
+      const patch = `@@ -0,0 +1,200 @@\n${'+const a = 1;\n'.repeat(200).trimEnd()}`;
+      await render(DiffCard, {
+        file: file({ patch }),
+        layout,
+        threads: threads && [...threads],
+        oncomment: async () => ({ ok: true, data: null }),
+      });
+      const row = threads ? '[data-row="100"]' : '.diff-line:nth-child(100)';
+      await expect
+        .poll(() => document.querySelector(row), { timeout: 10_000 })
+        .not.toBeNull();
+      document.querySelector(row)?.scrollIntoView({ block: 'start' });
+      const summary = document.querySelector('summary') as HTMLElement;
+      const box = summary.getBoundingClientRect();
+      const y = box.top + box.height / 2;
+      expect(box.top).toBeGreaterThanOrEqual(-1);
+      expect(box.top).toBeLessThan(5);
+      // The gutter, where the comment button sits, and the code.
+      for (const x of [box.left + 8, box.left + 30, box.left + 150]) {
+        expect(summary.contains(document.elementFromPoint(x, y))).toBe(true);
+      }
+      window.scrollTo(0, 0);
+    },
+  );
 });
