@@ -518,6 +518,7 @@ describe('GuidedReviewState comments and Finish Review', () => {
       submitReview: vi.fn(() =>
         ok({
           id: 1,
+          nodeId: null,
           state: 'COMMENTED',
           body: null,
           commitId: HEAD,
@@ -672,6 +673,7 @@ describe('GuidedReviewState comments and Finish Review', () => {
                 ok: true,
                 data: {
                   id: 1,
+                  nodeId: null,
                   state: 'COMMENTED',
                   body: null,
                   commitId: HEAD,
@@ -735,9 +737,12 @@ describe('GuidedReviewState comments and Finish Review', () => {
       pendingReview,
       truncated,
     });
-    const submitted = (): Promise<ApiResult<SubmitReviewResponse>> =>
+    const submitted = (
+      nodeId: string | null = null,
+    ): Promise<ApiResult<SubmitReviewResponse>> =>
       ok({
         id: 1,
+        nodeId,
         state: 'COMMENTED',
         body: null,
         commitId: HEAD,
@@ -832,7 +837,7 @@ describe('GuidedReviewState comments and Finish Review', () => {
           ok(snapshot([pendingThread('PRRT_1')], draft(1))),
         ),
         createComment: vi.fn(() => answer.promise),
-        submitReview: vi.fn(submitted),
+        submitReview: vi.fn(() => submitted()),
       });
       const review = new GuidedReviewState(api, HEAD);
       await review.loadComments();
@@ -861,11 +866,49 @@ describe('GuidedReviewState comments and Finish Review', () => {
       ]);
     });
 
+    it.each([
+      ['the submitted draft', 'PRR_9', false],
+      ['a newer draft', 'PRR_10', true],
+    ])(
+      'settles a late save to %s it never showed, even if reloads fail',
+      async (_, reviewId, pending) => {
+        const answer = deferred<Created>();
+        const api = fakeApi({
+          createComment: vi.fn(() => answer.promise),
+          submitReview: vi.fn(() => submitted('PRR_9')),
+        });
+        const review = new GuidedReviewState(api, HEAD);
+        await review.loadComments();
+        vi.mocked(api.comments).mockImplementation(() =>
+          fail(502, 'No answer'),
+        );
+        const saving = add(review);
+        await review.finish({ event: 'COMMENT' });
+        answer.resolve({
+          ok: true,
+          data: {
+            thread: pendingThread('PRRT_2', reviewId),
+            pendingReview: draft(1, reviewId),
+          },
+        });
+        await saving;
+        await vi.waitFor(() =>
+          expect(review.commentsError?.message).toBe('No answer'),
+        );
+        expect(shown(review).pendingReview).toEqual(
+          pending ? draft(1, reviewId) : null,
+        );
+        const saved = shown(review).threads.find((t) => t.id === 'PRRT_2');
+        expect(saved?.pending).toBe(pending);
+        expect(saved?.comments.map((c) => c.pending)).toEqual([pending]);
+      },
+    );
+
     it('reloads after a late save to a draft it never showed', async () => {
       const answer = deferred<Created>();
       const api = fakeApi({
         createComment: vi.fn(() => answer.promise),
-        submitReview: vi.fn(submitted),
+        submitReview: vi.fn(() => submitted()),
       });
       const review = new GuidedReviewState(api, HEAD);
       await review.loadComments();
@@ -888,6 +931,7 @@ describe('GuidedReviewState comments and Finish Review', () => {
       submitReview: vi.fn(() =>
         ok({
           id: 1,
+          nodeId: null,
           state: 'COMMENTED',
           body: null,
           commitId: HEAD,

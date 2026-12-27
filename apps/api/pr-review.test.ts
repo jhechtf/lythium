@@ -56,6 +56,7 @@ function fakeReviewGithub(opts: FakeOptions = {}) {
       }[body.event as string];
       return json({
         id: pendingId ? Number(pendingId) : 99,
+        node_id: `PRR_${pendingId ?? 99}`,
         state,
         body: body.body ?? '',
         commit_id: body.commit_id ?? SHA,
@@ -149,7 +150,11 @@ describe('POST …/reviews', () => {
     // A comment review needs no summary when the pending review holds comments.
     const res = await submit({ event: 'COMMENT' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ id: 12, fromPending: true });
+    expect(await res.json()).toMatchObject({
+      id: 12,
+      nodeId: 'PRR_12',
+      fromPending: true,
+    });
     expect(posted).toEqual([
       {
         path: '/repos/o/r/pulls/7/reviews/12/events',

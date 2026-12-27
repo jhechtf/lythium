@@ -280,15 +280,19 @@ export class GuidedReviewState {
     });
     if (result.ok) {
       this.submits++;
-      // Its comments are published now, even if the reload below fails.
-      const shown = this.comments;
-      if (result.data.fromPending && submitted) {
-        this.submittedDrafts.add(submitted);
-        if (shown.state === 'ready') {
-          this.comments = {
-            state: 'ready',
-            data: published(shown.data, submitted),
-          };
+      if (result.data.fromPending) {
+        // The API names the draft it submitted, which may never have been
+        // shown here. One that was shown can't be pending any longer either.
+        for (const id of [submitted, result.data.nodeId]) {
+          if (!id) continue;
+          this.submittedDrafts.add(id);
+          // Its comments are published now, even if the reload below fails.
+          if (this.comments.state === 'ready') {
+            this.comments = {
+              state: 'ready',
+              data: published(this.comments.data, id),
+            };
+          }
         }
       }
       void this.loadComments();
