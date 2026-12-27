@@ -80,6 +80,7 @@ interface GithubReviewSummary {
 
 interface GithubSubmittedReview {
   id: number;
+  node_id?: string | null;
   state: string;
   body?: string | null;
   commit_id?: string | null;
@@ -223,6 +224,7 @@ export const submitReviewRoutes = new Hono().post(
     const r = result.data as GithubSubmittedReview;
     return c.json<SubmitReviewResponse>({
       id: r.id,
+      nodeId: r.node_id ?? null,
       state: r.state,
       body: r.body ? r.body : null,
       commitId: r.commit_id ?? null,

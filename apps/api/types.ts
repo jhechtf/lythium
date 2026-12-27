@@ -185,6 +185,8 @@ export interface SubmitReviewRequest {
 
 export interface SubmitReviewResponse {
   id: number;
+  /** The same review's GraphQL id, as in `PendingReview.id`. */
+  nodeId: string | null;
   /** GitHub's review state, e.g. `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`. */
   state: string;
   body: string | null;

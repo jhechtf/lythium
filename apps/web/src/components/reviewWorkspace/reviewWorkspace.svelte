@@ -1,5 +1,10 @@
 <script lang="ts" module>
-  import type { ContextEntry, DiffFile } from '@lythium/api/types';
+  import type {
+    ContextEntry,
+    DiffFile,
+    ReviewThread,
+  } from '@lythium/api/types';
+  import type { DiffCardProps } from '#components/diffCard/diffCard.svelte';
   import type { ContextApi } from '#lib/review/contextApi.ts';
 
   /** Where unchanged files are read from: this PR at the head the diff shows. */
@@ -16,6 +21,13 @@
     save: (path: string, viewed: boolean) => Promise<void>;
   };
 
+  /** Review threads by file path, and how to add to them. */
+  export type ReviewComments = {
+    threads: ReadonlyMap<string, ReviewThread[]>;
+    oncomment?: DiffCardProps['oncomment'];
+    onreply?: DiffCardProps['onreply'];
+  };
+
   export type ReviewWorkspaceProps = {
     /** Every file the PR changes. */
     files: DiffFile[];
@@ -25,6 +37,8 @@
     viewedNotice?: string;
     /** Without it, only changed files can be opened. */
     contextFiles?: ContextSource;
+    /** Without it, diffs show no review threads and can't be commented on. */
+    comments?: ReviewComments;
   };
 </script>
 
@@ -48,8 +62,13 @@
     pruneFileTree,
   } from '#lib/review/fileTree.ts';
 
-  let { files, viewed, viewedNotice, contextFiles }: ReviewWorkspaceProps =
-    $props();
+  let {
+    files,
+    viewed,
+    viewedNotice,
+    contextFiles,
+    comments,
+  }: ReviewWorkspaceProps = $props();
 
   // The file tree can fold away to give the diffs its width. It stays mounted
   // while hidden, so folders it closed are still closed when it comes back.
@@ -246,6 +265,9 @@
         {file}
         id={anchor(file.filename)}
         {layout}
+        threads={comments && (comments.threads.get(file.filename) ?? [])}
+        oncomment={comments?.oncomment}
+        onreply={comments?.onreply}
         viewed={viewedPaths.has(file.filename)}
         viewedBusy={saving.has(file.filename)}
         onviewedchange={viewed
