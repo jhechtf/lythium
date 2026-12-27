@@ -1,5 +1,5 @@
 import type { ThemeRegistration } from 'shiki/core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { parsePatch } from '#lib/review/patch.ts';
 import { contrastRatio, MIN_CONTRAST } from './contrast.ts';
 import vscodeTheme from './fixtures/vscode-theme.json' with { type: 'json' };
@@ -217,6 +217,22 @@ describe('createDiffHighlighter', () => {
 
     expect(result).toBeNull();
     expect(seen).toEqual([0]);
+  });
+
+  it('does not tokenize rows whose render was aborted while queued', async () => {
+    const controller = new AbortController();
+    const [hunk] = parsePatch('@@ -1 +1 @@\n-a\n+b');
+    const preprocess = vi.fn();
+    const render = (signal?: AbortSignal) =>
+      highlighter.renderRows('a.ts', hunk.rows, [{ preprocess }], { signal });
+
+    const pending = render(controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(preprocess).not.toHaveBeenCalled();
+
+    await render();
+    expect(preprocess).toHaveBeenCalledOnce();
   });
 
   it('keeps markup in source as text', async () => {

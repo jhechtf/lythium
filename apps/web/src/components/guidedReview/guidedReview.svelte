@@ -123,6 +123,10 @@
     }
   }
 
+  const truncated = $derived(
+    review.comments.state === 'ready' && review.comments.data.truncated,
+  );
+
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
 </script>
@@ -131,23 +135,38 @@
   <button type="button" class="custom retry" onclick={() => run()}>{label}</button>
 {/snippet}
 
-{#snippet notices()}
+{#snippet commentNotices()}
   {#if review.stale}
     <Alert variant="warning">
       This pull request has new commits since the page loaded. Reload to review
       them; marking groups and new comments are paused until then.
     </Alert>
   {/if}
-  {#if review.progress.state === 'error'}
-    <Alert variant="warning">
-      Your review progress couldn't be loaded: {review.progress.error.message}.
-      {@render retry('Try again', () => review.loadProgress())}
-    </Alert>
-  {/if}
   {#if review.comments.state === 'error'}
     <Alert variant="warning">
       Review comments couldn't be loaded: {review.comments.error.message}.
       {@render retry('Try again', () => review.loadComments())}
+    </Alert>
+  {:else if review.commentsError}
+    <Alert variant="warning">
+      Review comments couldn't be refreshed, so they may be out of date:
+      {review.commentsError.message}.
+      {@render retry('Try again', () => review.loadComments())}
+    </Alert>
+  {:else if truncated}
+    <Alert variant="warning">
+      Only some review comments could be read, so a line without comments may
+      still have some on GitHub.
+    </Alert>
+  {/if}
+{/snippet}
+
+{#snippet notices()}
+  {@render commentNotices()}
+  {#if review.progress.state === 'error'}
+    <Alert variant="warning">
+      Your review progress couldn't be loaded: {review.progress.error.message}.
+      {@render retry('Try again', () => review.loadProgress())}
     </Alert>
   {/if}
   {#if review.markError}
@@ -340,7 +359,20 @@
         </button>
       </div>
     {/if}
-    <ReviewWorkspace {files} {viewed} {viewedNotice} {contextFiles} />
+    {#if review.stale || review.comments.state === 'error' || review.commentsError || truncated}
+      <div class="fallback-notice">{@render commentNotices()}</div>
+    {/if}
+    <ReviewWorkspace
+      {files}
+      {viewed}
+      {viewedNotice}
+      {contextFiles}
+      comments={{
+        threads: threadsByPath,
+        oncomment: canWrite ? (req) => review.addComment(req) : undefined,
+        onreply: canWrite ? (id, body) => review.reply(id, body) : undefined,
+      }}
+    />
   </div>
 {/if}
 
