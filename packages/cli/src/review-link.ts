@@ -8,6 +8,9 @@ import { spawn } from 'node:child_process';
 /** The local web app (`pnpm --filter web dev`), the only documented default. */
 export const DEFAULT_REVIEW_ORIGIN = 'http://localhost:5173';
 
+/** `MAX_STACK_PRS` in the web app's `stackNav.ts`, which ignores longer lists. */
+export const MAX_STACK_PRS = 50;
+
 /** One submitted PR, bottom of the stack first. */
 export interface SubmittedPR {
   number: number;
@@ -15,8 +18,8 @@ export interface SubmittedPR {
   created: boolean;
 }
 
-export type ReviewOrigin =
-  { ok: true; origin: string } | { ok: false; value: string };
+/** A refused value isn't returned, so its credentials can't reach a log. */
+export type ReviewOrigin = { ok: true; origin: string } | { ok: false };
 
 /**
  * The web origin from `LY_REVIEW_URL`, or the local default. Only an http(s)
@@ -30,7 +33,7 @@ export function reviewOrigin(env: NodeJS.ProcessEnv): ReviewOrigin {
   try {
     url = new URL(value);
   } catch {
-    return { ok: false, value };
+    return { ok: false };
   }
   if (
     (url.protocol !== 'http:' && url.protocol !== 'https:') ||
@@ -40,7 +43,7 @@ export function reviewOrigin(env: NodeJS.ProcessEnv): ReviewOrigin {
     url.search ||
     url.hash
   ) {
-    return { ok: false, value };
+    return { ok: false };
   }
   return { ok: true, origin: url.origin };
 }
@@ -56,7 +59,9 @@ export function landingPR(prs: SubmittedPR[]): SubmittedPR | null {
 /**
  * The web page for `landing`. With more than one submitted PR, `stack` lists
  * them bottom to top so the page can step through all of them; it is only
- * navigation, the web app checks access to each PR on its own.
+ * navigation, the web app checks access to each PR on its own. A stack over
+ * `MAX_STACK_PRS` is cut to that many, from `landing` up where possible: the
+ * page already links the PRs below it.
  */
 export function reviewUrl(opts: {
   origin: string;
@@ -66,7 +71,15 @@ export function reviewUrl(opts: {
   stack: number[];
 }): string {
   const path = `/pr/${encodeURIComponent(opts.owner)}/${encodeURIComponent(opts.repo)}/${opts.landing}`;
-  const query = opts.stack.length > 1 ? `?stack=${opts.stack.join(',')}` : '';
+  const start = Math.max(
+    0,
+    Math.min(
+      opts.stack.indexOf(opts.landing),
+      opts.stack.length - MAX_STACK_PRS,
+    ),
+  );
+  const stack = opts.stack.slice(start, start + MAX_STACK_PRS);
+  const query = stack.length > 1 ? `?stack=${stack.join(',')}` : '';
   return `${opts.origin}${path}${query}`;
 }
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_REVIEW_ORIGIN,
   isCI,
   landingPR,
+  MAX_STACK_PRS,
   openBrowser,
   openerCommand,
   reviewOrigin,
@@ -46,7 +47,6 @@ describe('reviewOrigin', () => {
     ]) {
       expect(reviewOrigin({ LY_REVIEW_URL: value }), value).toEqual({
         ok: false,
-        value,
       });
     }
   });
@@ -97,6 +97,19 @@ describe('reviewUrl', () => {
     expect(reviewUrl({ ...base, landing: 12, stack: [10, 11, 12] })).toBe(
       'http://localhost:5173/pr/acme/demo/12?stack=10,11,12',
     );
+  });
+
+  it('keeps a stack over the web limit to the PRs from the landing one up', () => {
+    const stack = Array.from({ length: MAX_STACK_PRS + 10 }, (_, i) => i + 1);
+    const linked = (landing: number) =>
+      new URL(reviewUrl({ ...base, landing, stack })).searchParams
+        .get('stack')
+        ?.split(',')
+        .map(Number);
+    expect(linked(1)).toEqual(stack.slice(0, MAX_STACK_PRS));
+    expect(linked(5)).toEqual(stack.slice(4, 4 + MAX_STACK_PRS));
+    // Near the top: still a full list, with the landing PR in it.
+    expect(linked(60)).toEqual(stack.slice(10));
   });
 
   it('encodes owner and repo', () => {

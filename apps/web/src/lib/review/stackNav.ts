@@ -5,7 +5,10 @@
  * PR is still loaded with the viewer's own access.
  */
 
-/** More than any real stack; longer lists are ignored. */
+/**
+ * More than any real stack; longer lists are ignored. `ly submit` cuts its
+ * links to the same limit (`packages/cli/src/review-link.ts`).
+ */
 export const MAX_STACK_PRS = 50;
 
 const PR_NUMBER = /^[1-9]\d{0,9}$/;

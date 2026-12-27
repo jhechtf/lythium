@@ -332,7 +332,7 @@ async function showReviewLink(
   if (!origin.ok) {
     console.error(
       pc.yellow(
-        `  Warning: LY_REVIEW_URL must be an http(s) origin such as https://example.com, got ${origin.value}; skipping the review link.`,
+        '  Warning: LY_REVIEW_URL must be an http(s) origin such as https://example.com (no path, query or credentials); skipping the review link.',
       ),
     );
     return;

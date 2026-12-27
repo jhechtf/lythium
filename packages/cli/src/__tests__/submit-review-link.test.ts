@@ -189,6 +189,7 @@ describe('ly submit review link', () => {
     expect(res.status, res.out).toBe(0);
     expect(link(res.out)).toBeNull();
     expect(res.out).toContain('LY_REVIEW_URL must be an http(s) origin');
+    expect(res.out).not.toContain('secret');
     expect(res.out).toContain('Submitted 1 branch(es)');
   });
 });

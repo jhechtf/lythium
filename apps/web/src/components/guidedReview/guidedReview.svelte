@@ -454,6 +454,13 @@
           </button>
         </section>
       </div>
+    {:else if noWalkthrough && canSetUp}
+      <!-- Invitation dismissed: setup stays reachable. -->
+      <div class="fallback-notice">
+        <button type="button" class="custom back" onclick={editGroups}>
+          Create review groups
+        </button>
+      </div>
     {:else if groups.length > 0}
       <div class="fallback-notice">
         <button

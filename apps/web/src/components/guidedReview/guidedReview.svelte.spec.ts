@@ -514,6 +514,35 @@ describe('walkthrough invitation', () => {
     await expect.element(invite()).not.toBeInTheDocument();
   });
 
+  it('keeps setup reachable after a dismissal and a reload', async () => {
+    const scope = 'acme/web#7';
+    const create = page.getByRole('button', { name: 'Create review groups' });
+    const first = await show(empty(), { dismissScope: scope });
+    await expect.element(create).not.toBeInTheDocument();
+    await page
+      .getByRole('button', { name: 'Dismiss walkthrough invitation' })
+      .click();
+    await expect.element(create).toBeVisible();
+    first.screen.unmount();
+
+    await show(empty(), { dismissScope: scope });
+    await create.click();
+    await expect
+      .element(page.getByRole('tab', { name: 'Manual Grouping' }))
+      .toBeVisible();
+  });
+
+  it('offers no setup to a reader who dismissed the note', async () => {
+    await show(empty({ canEdit: false }));
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Dismiss' }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('button', { name: 'Create review groups' }))
+      .not.toBeInTheDocument();
+  });
+
   it('remembers a dismissal for this PR and head only', async () => {
     const scope = 'acme/web#7';
     const first = await show(empty(), { dismissScope: scope });
