@@ -36,7 +36,7 @@
     "@types/node": "catalog:",
     "@vitest/browser": "^5.1.2",
     "@vitest/browser-playwright": "^5.1.2",
-    "globals": "^16.4.0",
+    "globals": "^17.15.1",
     "playwright": "^1.66.0",
     "storybook": "^10.6.8",
     "svelte": "^5.61.0",
