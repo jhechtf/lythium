@@ -62,6 +62,14 @@ body {
   --color-link-token: light-dark(var(--color-blue-600), #58a6ff);
   --color-danger-token: light-dark(var(--color-red-700), #f85149);
   --color-success-token: light-dark(var(--color-green-700), #3fb950);
+  /* Secondary labels and key hints, e.g. command palette section labels. */
+  --color-secondary-token: light-dark(var(--color-slate-500), #b0bdcf);
+  /* De-emphasised glyphs, e.g. file icons. */
+  --color-subdued-token: light-dark(var(--color-slate-400), #484f58);
+  /* Command palette panel, its footer and key chips, and the highlighted result. */
+  --color-palette-token: light-dark(var(--color-white), #161b22);
+  --color-palette-inset-token: light-dark(var(--color-slate-50), #1a1d24);
+  --color-palette-active-token: light-dark(var(--color-blue-50), #1c2333);
 }
 
 @layer base {
