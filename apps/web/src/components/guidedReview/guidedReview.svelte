@@ -66,6 +66,7 @@
     orderedGroups,
     unassignedEntries,
   } from '#lib/review/guided.ts';
+  import { getReviewNavigator } from '#lib/review/reviewNavigator.svelte.ts';
 
   let {
     files,
@@ -190,6 +191,32 @@
 
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
+
+  // Keyboard navigation over the open group's cards. Entries are the targets,
+  // not paths: a group can show two ranges of the same file.
+  const navigator = getReviewNavigator();
+  const uid = $props.id();
+  const entryId = (key: string) => `${uid}-entry-${key}`;
+
+  /** Registers the open group's cards while they're on screen. */
+  function groupCards(_: HTMLElement) {
+    return navigator?.register({
+      items: () => entries.map((e) => ({ key: e.key, path: e.path })),
+      element: (key) => document.getElementById(entryId(key)),
+    });
+  }
+
+  /** Another group starts the cursor over. */
+  function followGroup(_: HTMLElement) {
+    const keys = entries.map((e) => e.key);
+    navigator?.reconcile(keys, `group:${selected}`);
+  }
+
+  function backToGroups() {
+    if (groups.length === 0) return false;
+    view = 'groups';
+    return true;
+  }
 </script>
 
 {#snippet retry(label: string, run: () => unknown)}
@@ -320,7 +347,13 @@
       </div>
     </nav>
 
-    <section class="main" bind:this={main} aria-labelledby="group-title">
+    <section
+      class="main"
+      bind:this={main}
+      aria-labelledby="group-title"
+      {@attach groupCards}
+      {@attach followGroup}
+    >
       {@render notices()}
       <header class="heading">
         <p class="meta">
@@ -346,6 +379,7 @@
         {#each entries as entry (entry.key)}
           <GroupFileCard
             {entry}
+            id={entryId(entry.key)}
             threads={threadsByPath.get(entry.path) ?? []}
             showOutdated={firstForPath.get(entry.path) === entry.key}
             oncomment={canWrite ? (req) => review.addComment(req) : undefined}
@@ -482,6 +516,7 @@
       {viewed}
       {viewedNotice}
       {contextFiles}
+      onback={backToGroups}
       comments={{
         threads: threadsByPath,
         oncomment: canWrite ? (req) => review.addComment(req) : undefined,

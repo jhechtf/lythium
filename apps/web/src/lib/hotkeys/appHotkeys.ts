@@ -15,7 +15,28 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: 'Mod+K',
     meta: { name: 'Open command palette' },
   },
+  // Review page (LYT-126), registered by ReviewHotkeys.
+  'review.nextFile': { hotkey: 'J', meta: { name: 'Next file' } },
+  'review.previousFile': { hotkey: 'K', meta: { name: 'Previous file' } },
+  'review.nextLine': { hotkey: 'ArrowDown', meta: { name: 'Next line' } },
+  'review.previousLine': { hotkey: 'ArrowUp', meta: { name: 'Previous line' } },
+  'review.open': { hotkey: 'Enter', meta: { name: 'Open or expand' } },
+  'review.back': { hotkey: 'Escape', meta: { name: 'Return or close' } },
+  // `?` is Shift+/ on most layouts. Registered both by its key and as the
+  // shifted character, since the event reports `?` with Shift held; opening
+  // help twice is harmless.
+  'review.help': { hotkey: 'Shift+/', meta: { name: 'Show all shortcuts' } },
+  'review.helpShifted': {
+    hotkey: 'Shift+?' as never,
+    meta: { name: 'Show all shortcuts' },
+  },
+  'review.togglePrInfo': {
+    hotkey: 'Shift+I',
+    meta: { name: 'Toggle PR info' },
+  },
 });
+
+export type AppHotkeyId = keyof typeof appHotkeys;
 
 declare module '@tanstack/svelte-hotkeys' {
   interface Register {
