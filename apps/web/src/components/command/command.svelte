@@ -5,29 +5,26 @@ export type CommandProps = {
 </script>
 
 <script lang="ts">
+	import { createHotkey, getFormatForDisplay } from '@tanstack/svelte-hotkeys';
 	import { onMount } from 'svelte';
 	import { on } from 'svelte/events';
 	import CommandPalette, {
 		type CommandPaletteCommand,
 	} from '#components/commandPalette/commandPalette.svelte';
+	import { appHotkeys } from '#lib/hotkeys/appHotkeys.ts';
 	import { commands } from './command.svelte.js';
-	import {
-		currentPlatform,
-		isApplePlatform,
-		isOpenShortcut,
-		openShortcutLabel,
-	} from './openShortcut.js';
 
 	let { show = $bindable(false) }: CommandProps = $props();
 	let dialogEl: HTMLDialogElement;
 
-	// Read in the browser after mount so the server render and hydration agree.
-	let apple = $state(false);
-	const openShortcut = $derived(openShortcutLabel(apple));
+	const openHotkey = appHotkeys['palette.open'];
+	const formatForDisplay = getFormatForDisplay();
+
+	createHotkey(openHotkey, () => {
+		show = true;
+	});
 
 	onMount(() => {
-		apple = isApplePlatform(currentPlatform());
-
 		const off = on(dialogEl, 'close', (_e) => {
       show = false;
 		});
@@ -59,19 +56,12 @@ export type CommandProps = {
   );
 </script>
 
-<svelte:window onkeydown={(e) => {
-  if (isOpenShortcut(e, apple)) {
-    e.preventDefault();
-    show = true;
-  }
-}} />
-
 <dialog bind:this={dialogEl} aria-label="Command palette">
 	<!-- Only commands are searched and nothing is selectable yet, so only Esc is advertised. -->
 	<CommandPalette
 		bind:query={search}
 		commands={filteredResults}
-		{openShortcut}
+		openShortcut={formatForDisplay(openHotkey.defaultHotkey)}
 		placeholder="Search commands…"
 		hints={['close']}
 	/>

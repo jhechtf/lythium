@@ -64,6 +64,8 @@ Shared reactive singletons follow a "module-level rune container" pattern — e.
 
 The root `+layout.svelte` mounts `<Command>` (command palette) and `<ToastPortal>`; `(app)/+layout.svelte` adds `<Rail>` and `<AppHeader>` around signed-in pages.
 
+Keyboard shortcuts use TanStack Hotkeys (`@tanstack/svelte-hotkeys`); don't add `keydown` listeners for them. Declare each one in `src/lib/hotkeys/appHotkeys.ts` (use `Mod` for ⌘/Ctrl), then call `createHotkey(appHotkeys['<id>'], callback)` in the component that owns the action, or `createHotkeyAttachment` for one that only applies inside an element. Show labels with `getFormatForDisplay()`, never hard-coded key names. The root layout provides the catalog and the visitor's platform, which `+layout.server.ts` reads from the user agent. `appHotkeys.spec.ts` fails if two shortcuts conflict.
+
 Key deps: `lucide-svelte` (icons), `cva` (variant classes), `arktype` (runtime validation), `runed` (Svelte utilities).
 
 # Tests
