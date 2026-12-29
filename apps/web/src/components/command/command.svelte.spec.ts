@@ -2,15 +2,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
-import Command from './command.svelte';
+import Command from './command.fixture.svelte';
 import { registerCommand } from './command.svelte.js';
-import { isApplePlatform } from './openShortcut';
 
-// The test browser's platform decides which modifier opens the palette.
-const apple = isApplePlatform(navigator.platform);
-const openKeys = apple ? '{Meta>}k{/Meta}' : '{Control>}k{/Control}';
-const otherKeys = apple ? '{Control>}k{/Control}' : '{Meta>}k{/Meta}';
-const label = apple ? '⌘K' : 'Ctrl+K';
+const metaK = '{Meta>}k{/Meta}';
+const ctrlK = '{Control>}k{/Control}';
 
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
 
@@ -24,39 +20,46 @@ describe('Command', () => {
     });
   });
 
-  it('opens on the platform shortcut with the search focused', async () => {
-    render(Command);
-    expect(dialog().open).toBe(false);
-    await userEvent.keyboard(otherKeys);
-    expect(dialog().open).toBe(false);
-    await userEvent.keyboard(openKeys);
-    await expect.poll(() => dialog().open).toBe(true);
-    const input = page.getByRole('combobox', { name: 'Search' });
-    await expect.element(input).toHaveFocus();
-    expect(
-      getComputedStyle(
-        document.querySelector('.command-palette__search') as HTMLElement,
-      ).outlineStyle,
-    ).toBe('solid');
-  });
+  it.each([
+    { platform: 'mac', openKeys: metaK, otherKeys: ctrlK },
+    { platform: 'windows', openKeys: ctrlK, otherKeys: metaK },
+    { platform: 'linux', openKeys: ctrlK, otherKeys: metaK },
+  ] as const)(
+    'opens on the $platform shortcut with the search focused',
+    async ({ platform, openKeys, otherKeys }) => {
+      render(Command, { platform });
+      expect(dialog().open).toBe(false);
+      await userEvent.keyboard(otherKeys);
+      expect(dialog().open).toBe(false);
+      await userEvent.keyboard(openKeys);
+      await expect.poll(() => dialog().open).toBe(true);
+      const input = page.getByRole('combobox', { name: 'Search' });
+      await expect.element(input).toHaveFocus();
+      expect(
+        getComputedStyle(
+          document.querySelector('.command-palette__search') as HTMLElement,
+        ).outlineStyle,
+      ).toBe('solid');
+    },
+  );
 
   it('closes on Esc', async () => {
-    render(Command, { show: true });
+    render(Command, { platform: 'windows', show: true });
     await expect.poll(() => dialog().open).toBe(true);
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => dialog().open).toBe(false);
-    await userEvent.keyboard(openKeys);
+    await userEvent.keyboard(ctrlK);
     await expect.poll(() => dialog().open).toBe(true);
   });
 
   it('advertises only what the live palette supports', async () => {
-    render(Command, { show: true });
+    render(Command, { platform: 'windows', show: true });
     const input = page.getByRole('combobox', { name: 'Search' });
     await expect
       .element(input)
       .toHaveAttribute('placeholder', 'Search commands…');
     await expect
-      .element(page.getByText(label, { exact: true }))
+      .element(page.getByText('Ctrl+K', { exact: true }))
       .toBeInTheDocument();
     await expect.element(page.getByText('Close')).toBeInTheDocument();
     await expect.element(page.getByText('Navigate')).not.toBeInTheDocument();
@@ -66,7 +69,7 @@ describe('Command', () => {
   });
 
   it('shows registered command descriptions', async () => {
-    render(Command, { show: true });
+    render(Command, { platform: 'windows', show: true });
     const option = page.getByRole('option', { name: /Described command/ });
     await expect
       .element(option)
@@ -77,5 +80,26 @@ describe('Command', () => {
     expect(
       plain.element().querySelector('.command-palette__description'),
     ).toBeNull();
+  });
+
+  it('labels the shortcut with ⌘ on Apple platforms', async () => {
+    render(Command, { platform: 'mac', show: true });
+    await expect
+      .element(page.getByText('⌘K', { exact: true }))
+      .toBeInTheDocument();
+  });
+
+  it('opens while a text field has focus', async () => {
+    render(Command, { platform: 'windows' });
+    const field = document.createElement('textarea');
+    document.body.append(field);
+    try {
+      field.focus();
+      await userEvent.keyboard(ctrlK);
+      await expect.poll(() => dialog().open).toBe(true);
+      expect(field.value).toBe('');
+    } finally {
+      field.remove();
+    }
   });
 });
