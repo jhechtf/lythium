@@ -40,7 +40,7 @@ GET /repos/:source/:owner/:repo/pr/:pr_number/context/tree?sha=&path=  # a folde
 GET /repos/:source/:owner/:repo/pr/:pr_number/context/file?sha=&path=  # an unchanged file at the head, read-only
 
 # Guided review (review-groups.ts; needs DATABASE_URL, else 503)
-GET    /repos/:source/:owner/:repo/pr/:pr_number/groups            # groups + unassigned files
+GET    /repos/:source/:owner/:repo/pr/:pr_number/groups            # groups + unassigned files + canEdit (author or push access)
 POST   /repos/:source/:owner/:repo/pr/:pr_number/groups            # create (author / push access)
 PUT    /repos/:source/:owner/:repo/pr/:pr_number/groups            # replace all (e.g. accept AI groups)
 PATCH  /repos/:source/:owner/:repo/pr/:pr_number/groups/:group_id  # rename, move, set/add/remove files

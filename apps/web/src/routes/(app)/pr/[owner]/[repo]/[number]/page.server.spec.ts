@@ -37,6 +37,23 @@ describe('review load', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('keeps the submitted stack through sign-in', async () => {
+    const err = await run('?stack=7,8,9', reply(200)).result;
+    expect(isRedirect(err)).toBe(true);
+    expect(err.location).toBe(
+      `/login?redirectTo=${encodeURIComponent('/pr/acme/web/7?stack=7,8,9')}`,
+    );
+  });
+
+  it('passes on a valid submitted stack, and ignores any other', async () => {
+    const stackOf = async (search: string) =>
+      (await run(search, reply(200, { stack: [] }), 't').result).submittedStack;
+    expect(await stackOf('?stack=6,7,8')).toEqual([6, 7, 8]);
+    expect(await stackOf('')).toBeNull();
+    expect(await stackOf('?stack=8,9')).toBeNull();
+    expect(await stackOf('?stack=7,javascript:x')).toBeNull();
+  });
+
   it('loads the stack with the bearer token', async () => {
     const fetch = reply(200, { stack: [] });
     const data = await run('', fetch, 'secret').result;

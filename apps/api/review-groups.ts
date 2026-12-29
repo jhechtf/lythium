@@ -316,6 +316,7 @@ const groupsResponse = (
   groups,
   unassigned: unassignedFiles(req.prFiles, groups),
   totalFiles: req.prFiles.length,
+  canEdit: editableBy(req.resolved, req.viewer) !== null,
 });
 
 export const reviewGroupRoutes = new Hono<ReviewEnv>()

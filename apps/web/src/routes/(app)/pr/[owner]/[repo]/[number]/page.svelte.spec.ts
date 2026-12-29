@@ -32,13 +32,19 @@ const stackItem = (number: number, filename: string): StackItem => ({
 
 type Progress = { headSha: string; viewedPaths: string[] } | null;
 
-const props = (number: number, stack: StackItem[], progress: Progress = null) =>
+const props = (
+  number: number,
+  stack: StackItem[],
+  progress: Progress = null,
+  extra: { submittedStack?: number[] | null } = {},
+) =>
   ({
     data: {
       owner: 'acme',
       repo: 'web',
       number,
       stack,
+      submittedStack: extra.submittedStack ?? null,
       viewer: null,
       details: Promise.resolve(null),
       checks: Promise.resolve(null),
@@ -52,7 +58,11 @@ const stack = [stackItem(7, 'parent.ts'), stackItem(8, 'child.ts')];
  * The page's guided-review endpoints; `groups` decides which view shows.
  * Saving a Viewed mark answers `viewedStatus`.
  */
-function stubGuided(groups: unknown[] = [], viewedStatus = 204) {
+function stubGuided(
+  groups: unknown[] = [],
+  viewedStatus = 204,
+  canEdit = false,
+) {
   const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/viewed')) {
@@ -64,6 +74,7 @@ function stubGuided(groups: unknown[] = [], viewedStatus = 204) {
         groups,
         unassigned: [],
         totalFiles: 1,
+        canEdit,
       });
     }
     if (url.endsWith('/progress')) {
@@ -115,6 +126,71 @@ describe('review page', () => {
     await expect
       .element(nav.getByRole('link', { name: /#8/ }))
       .toHaveAttribute('aria-current', 'page');
+  });
+
+  it('steps through the stack ly submit linked, bottom to top, keeping it', async () => {
+    // The diff API only knows PRs below this one; the link knows all three.
+    await render(Page, props(8, stack, null, { submittedStack: [7, 8, 9] }));
+    const nav = page.getByRole('navigation', { name: 'Submitted stack' });
+    await expect
+      .element(nav.getByText('PR 2 of 3 in this stack'))
+      .toBeVisible();
+    for (const n of [7, 8, 9]) {
+      await expect
+        .element(nav.getByRole('link', { name: `#${n}`, exact: true }))
+        .toHaveAttribute('href', `/pr/acme/web/${n}?stack=7,8,9`);
+    }
+    await expect
+      .element(nav.getByRole('link', { name: '#8', exact: true }))
+      .toHaveAttribute('aria-current', 'page');
+    await expect
+      .element(nav.getByRole('link', { name: '← Previous' }))
+      .toHaveAttribute('href', '/pr/acme/web/7?stack=7,8,9');
+    await expect
+      .element(nav.getByRole('link', { name: 'Next →' }))
+      .toHaveAttribute('href', '/pr/acme/web/9?stack=7,8,9');
+  });
+
+  it('ends the stack at the top PR', async () => {
+    await render(
+      Page,
+      props(9, [...stack, stackItem(9, 'top.ts')], null, {
+        submittedStack: [7, 8, 9],
+      }),
+    );
+    const nav = page.getByRole('navigation', { name: 'Submitted stack' });
+    await expect
+      .element(nav.getByText('PR 3 of 3 in this stack'))
+      .toBeVisible();
+    expect(nav.element().textContent).not.toContain('Next');
+  });
+
+  it('invites a PR made outside ly to get a walkthrough, for its author', async () => {
+    stubGuided([], 204, true);
+    await render(Page, props(8, stack));
+    await expect
+      .element(
+        page.getByRole('heading', {
+          name: 'Would you like to create a guided walkthrough for this PR?',
+        }),
+      )
+      .toBeVisible();
+    await expect
+      .poll(() => document.getElementById('file-child.ts'))
+      .not.toBeNull();
+  });
+
+  it('explains to a read-only reviewer who to ask', async () => {
+    stubGuided([], 204, false);
+    await render(Page, props(8, stack));
+    const note = page.getByRole('region', { name: 'No guided walkthrough' });
+    await expect.element(note).toBeVisible();
+    expect(note.element().textContent?.replace(/\s+/g, ' ')).toContain(
+      'someone with write access to this repository',
+    );
+    expect(
+      document.querySelector('[aria-labelledby="invite-title"]'),
+    ).toBeNull();
   });
 
   it('leaves out the stack for a standalone PR', async () => {

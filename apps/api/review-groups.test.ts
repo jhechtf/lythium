@@ -48,7 +48,17 @@ describe('review groups', () => {
       groups: [],
       unassigned: ['api/a.ts', 'api/b.ts', 'web/c.svelte', 'old.ts'],
       totalFiles: 4,
+      canEdit: true,
     });
+  });
+
+  it('says whether the caller may change the groups: author or pusher', async () => {
+    const { gh } = fakeGithub();
+    expect((await list('author')).canEdit).toBe(true);
+    // A reader who neither wrote the PR nor can push: read-only.
+    expect((await list('reviewer')).canEdit).toBe(false);
+    gh.pushers.push('reviewer');
+    expect((await list('reviewer')).canEdit).toBe(true);
   });
 
   it('creates groups with whole files and line ranges', async () => {

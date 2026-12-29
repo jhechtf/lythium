@@ -5,6 +5,7 @@ import type {
   StackDiffResponse,
 } from '@lythium/api/types';
 import { error } from '@sveltejs/kit';
+import { parseStackParam } from '#lib/review/stackNav.ts';
 import { expireSession, requireToken } from '#lib/server/session.ts';
 import { dev } from '$app/env';
 import { API_URL } from '$app/env/private';
@@ -59,12 +60,15 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
   }
 
   const data: StackDiffResponse = await res.json();
+  const current = parseInt(number, 10);
 
   return {
     owner,
     repo,
-    number: parseInt(number, 10),
+    number: current,
     stack: data.stack,
+    // The PRs `ly submit` sent, bottom to top: links only, never access.
+    submittedStack: parseStackParam(url.searchParams.get('stack'), current),
     details,
     checks,
     progress: viewedMarks(await progress),
