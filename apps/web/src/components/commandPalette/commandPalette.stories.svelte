@@ -24,6 +24,11 @@
     ({ shortcut: _shortcut, ...command }) => command,
   );
 
+  const commandsWithDescriptions: CommandPaletteCommand[] = [
+    { ...commands[0], description: 'Merge into the base branch' },
+    ...commands.slice(1),
+  ];
+
   const { Story } = defineMeta({
     component: CommandPalette,
     args: {
@@ -67,6 +72,29 @@
 
 <!-- Commands without a `shortcut` show no key hint. -->
 <Story name="Commands without shortcuts" args={{ commands: commandsWithoutShortcuts }}>
+  {#snippet template(args)}
+    {@render frame(args)}
+  {/snippet}
+</Story>
+
+<!-- A command with a `description` shows it beneath the title; the others are unchanged. -->
+<Story name="Command descriptions" args={{ commands: commandsWithDescriptions }}>
+  {#snippet template(args)}
+    {@render frame(args)}
+  {/snippet}
+</Story>
+
+<!-- How the app shows it today: commands only, and only the Esc hint, since navigation and opening aren't wired yet. -->
+<Story
+  name="Commands only"
+  args={{
+    recentFiles: [],
+    activeId: undefined,
+    placeholder: 'Search commands…',
+    openShortcut: 'Ctrl+K',
+    hints: ['close'],
+  }}
+>
   {#snippet template(args)}
     {@render frame(args)}
   {/snippet}

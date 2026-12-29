@@ -11,18 +11,26 @@ export type CommandProps = {
 		type CommandPaletteCommand,
 	} from '#components/commandPalette/commandPalette.svelte';
 	import { commands } from './command.svelte.js';
+	import {
+		currentPlatform,
+		isApplePlatform,
+		isOpenShortcut,
+		openShortcutLabel,
+	} from './openShortcut.js';
 
 	let { show = $bindable(false) }: CommandProps = $props();
 	let dialogEl: HTMLDialogElement;
 
+	// Read in the browser after mount so the server render and hydration agree.
+	let apple = $state(false);
+	const openShortcut = $derived(openShortcutLabel(apple));
+
 	onMount(() => {
+		apple = isApplePlatform(currentPlatform());
+
 		const off = on(dialogEl, 'close', (_e) => {
       show = false;
 		});
-
-		if (show) {
-			dialogEl.showModal();
-		}
 
 		return () => {
 			off();
@@ -32,7 +40,7 @@ export type CommandProps = {
   let search = $state('');
 
   $effect(() => {
-    if(show) {
+    if (show && !dialogEl.open) {
       dialogEl.showModal();
     }
   });
@@ -42,19 +50,31 @@ export type CommandProps = {
       .filter(([key, cmdDef]) => {
         return search === '' || key.includes(search) || cmdDef.title.includes(search);
       })
-      .map(([key, cmdDef]) => ({ id: key, title: cmdDef.title, icon: cmdDef.icon })),
+      .map(([key, cmdDef]) => ({
+        id: key,
+        title: cmdDef.title,
+        description: cmdDef.description,
+        icon: cmdDef.icon,
+      })),
   );
 </script>
 
-<svelte:body onkeydown={(e) => {
-  if(e.key === 'k' && e.metaKey) {
+<svelte:window onkeydown={(e) => {
+  if (isOpenShortcut(e, apple)) {
     e.preventDefault();
     show = true;
   }
 }} />
 
 <dialog bind:this={dialogEl} aria-label="Command palette">
-	<CommandPalette bind:query={search} commands={filteredResults} />
+	<!-- Only commands are searched and nothing is selectable yet, so only Esc is advertised. -->
+	<CommandPalette
+		bind:query={search}
+		commands={filteredResults}
+		{openShortcut}
+		placeholder="Search commands…"
+		hints={['close']}
+	/>
 </dialog>
 
 <style>

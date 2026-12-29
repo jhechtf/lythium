@@ -13,9 +13,16 @@
   export type CommandPaletteCommand = {
     id: string;
     title: string;
+    /** Optional detail shown beneath the title. */
+    description?: string;
     icon?: Component<IconProps> | typeof Icon;
     shortcut?: readonly string[];
   };
+
+  /** A key hint in the palette footer. */
+  export type CommandPaletteHint = 'navigate' | 'open' | 'close';
+
+  export const allCommandPaletteHints: readonly CommandPaletteHint[] = ['navigate', 'open', 'close'];
 
   export type CommandPaletteProps = {
     /** Search text; bind to it to filter results outside the palette. */
@@ -28,6 +35,11 @@
     openShortcut?: string;
     placeholder?: string;
     emptyMessage?: string;
+    /**
+     * Footer key hints to show. Defaults to all of them, as in the design; callers that
+     * don't wire up a hint's action should leave it out.
+     */
+    hints?: readonly CommandPaletteHint[];
     class?: ClassValue;
   };
 </script>
@@ -44,6 +56,7 @@
     openShortcut = '⌘K / Ctrl+K',
     placeholder = 'Search files, commands, jump to line…',
     emptyMessage = 'No results found.',
+    hints = allCommandPaletteHints,
     class: className,
   }: CommandPaletteProps = $props();
 
@@ -133,7 +146,16 @@
                 <command.icon size={14} aria-hidden="true" />
               {/if}
             </span>
-            <span class="command-palette__text">{command.title}</span>
+            {#if command.description}
+              <span class="command-palette__body">
+                <span class="command-palette__text">{command.title}</span>
+                <span class="command-palette__text command-palette__description">
+                  {command.description}
+                </span>
+              </span>
+            {:else}
+              <span class="command-palette__text">{command.title}</span>
+            {/if}
             {#if active || command.shortcut?.length}
               <span class="command-palette__trailing">
                 {#if command.shortcut?.length}
@@ -158,20 +180,28 @@
     {/if}
   </div>
 
-  <div class="command-palette__footer">
-    <span class="command-palette__hint">
-      <kbd class="command-palette__key">↑↓</kbd>
-      <span>Navigate</span>
-    </span>
-    <span class="command-palette__hint">
-      <kbd class="command-palette__key">↵</kbd>
-      <span>Open</span>
-    </span>
-    <span class="command-palette__hint">
-      <kbd class="command-palette__key">Esc</kbd>
-      <span>Close</span>
-    </span>
-  </div>
+  {#if hints.length > 0}
+    <div class="command-palette__footer">
+      {#if hints.includes('navigate')}
+        <span class="command-palette__hint">
+          <kbd class="command-palette__key">↑↓</kbd>
+          <span>Navigate</span>
+        </span>
+      {/if}
+      {#if hints.includes('open')}
+        <span class="command-palette__hint">
+          <kbd class="command-palette__key">↵</kbd>
+          <span>Open</span>
+        </span>
+      {/if}
+      {#if hints.includes('close')}
+        <span class="command-palette__hint">
+          <kbd class="command-palette__key">Esc</kbd>
+          <span>Close</span>
+        </span>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -199,6 +229,12 @@
     padding: --spacing(3.5) --spacing(4);
     border-bottom: 1px solid var(--color-card-border-token);
     font-size: var(--text-sm);
+
+    /* The input itself has no outline, so the search row shows keyboard focus. */
+    &:has(.command-palette__input:focus-visible) {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: -2px;
+    }
   }
 
   .command-palette__open-shortcut {
@@ -279,6 +315,18 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .command-palette__body {
+    display: flex;
+    flex-direction: column;
+    gap: --spacing(0.5);
+    min-width: 0;
+  }
+
+  .command-palette__description {
+    font-size: 11px;
+    color: var(--color-secondary-token);
   }
 
   .command-palette__text--path {

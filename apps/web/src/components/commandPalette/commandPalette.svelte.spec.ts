@@ -1,6 +1,6 @@
 import { GitMergeIcon } from 'lucide-svelte';
 import { describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import CommandPalette, {
@@ -77,6 +77,68 @@ describe('CommandPalette', () => {
     await expect.element(comment).toBeInTheDocument();
     expect(comment.element().querySelector('kbd')).toBeNull();
   });
+
+  it('renders a description beneath the title only for commands that have one', async () => {
+    render(CommandPalette, {
+      commands: [
+        {
+          id: 'merge',
+          title: 'Merge',
+          description: 'Merge into the base branch',
+        },
+        { id: 'comment', title: 'Comment' },
+      ],
+    });
+    const merge = page.getByRole('option', { name: /Merge/ });
+    await expect
+      .element(merge)
+      .toHaveTextContent('Merge Merge into the base branch');
+    const body = merge.element().querySelector('.command-palette__body');
+    expect(
+      Array.from(body?.children ?? [], (el) => el.textContent?.trim()),
+    ).toEqual(['Merge', 'Merge into the base branch']);
+    const comment = page.getByRole('option', { name: /Comment/ });
+    await expect.element(comment).toBeInTheDocument();
+    expect(comment.element().textContent?.trim()).toBe('Comment');
+    expect(
+      comment.element().querySelector('.command-palette__body'),
+    ).toBeNull();
+    expect(
+      comment.element().querySelector('.command-palette__description'),
+    ).toBeNull();
+  });
+
+  it('shows only the footer hints it is given', async () => {
+    render(CommandPalette, { commands, hints: ['close'] });
+    await expect.element(page.getByText('Close')).toBeInTheDocument();
+    await expect.element(page.getByText('Navigate')).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText('Open', { exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each(['light', 'dark'])(
+    'shows a visible focus ring on the search in %s',
+    async (scheme) => {
+      document.body.style.colorScheme = scheme;
+      render(CommandPalette, { commands });
+      const search = document.querySelector(
+        '.command-palette__search',
+      ) as HTMLElement;
+      expect(getComputedStyle(search).outlineStyle).toBe('none');
+      await userEvent.tab();
+      expect(document.activeElement).toBe(page.getByRole('combobox').element());
+      const style = getComputedStyle(search);
+      expect(style.outlineStyle).toBe('solid');
+      expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThan(0);
+      const panel = getComputedStyle(
+        search.closest('.command-palette') as HTMLElement,
+      );
+      expect(style.outlineColor).not.toBe(panel.backgroundColor);
+      expect(style.outlineColor).not.toBe('rgba(0, 0, 0, 0)');
+      document.body.style.colorScheme = '';
+    },
+  );
 
   it('shows the empty message without results', async () => {
     render(CommandPalette, { emptyMessage: 'Nothing here' });
