@@ -15,7 +15,23 @@ export const appHotkeys = defineAppHotkeys({
     hotkey: 'Mod+K',
     meta: { name: 'Open command palette' },
   },
+  // Review page (LYT-126), registered by ReviewHotkeys.
+  'review.nextFile': { hotkey: 'J', meta: { name: 'Next file' } },
+  'review.previousFile': { hotkey: 'K', meta: { name: 'Previous file' } },
+  'review.nextLine': { hotkey: 'ArrowDown', meta: { name: 'Next line' } },
+  'review.previousLine': { hotkey: 'ArrowUp', meta: { name: 'Previous line' } },
+  'review.open': { hotkey: 'Enter', meta: { name: 'Open or expand' } },
+  'review.back': { hotkey: 'Escape', meta: { name: 'Return or close' } },
+  // Bound to the character, so it fires for `?` however the layout types it
+  // (Shift+/ on US keyboards); `/` alone doesn't match.
+  'review.help': { hotkey: '?', meta: { name: 'Show all shortcuts' } },
+  'review.togglePrInfo': {
+    hotkey: 'Shift+I',
+    meta: { name: 'Toggle PR info' },
+  },
 });
+
+export type AppHotkeyId = keyof typeof appHotkeys;
 
 declare module '@tanstack/svelte-hotkeys' {
   interface Register {

@@ -18,4 +18,17 @@ describe('app hotkeys', () => {
     const { formatForDisplay: options } = hotkeyDefaults(platform);
     expect(formatForDisplay('Mod+K', { ...options, platform })).toBe(label);
   });
+
+  it.each(['mac', 'windows', 'linux'] as const)(
+    'labels help as the character it types on %s',
+    (platform) => {
+      const { formatForDisplay: options } = hotkeyDefaults(platform);
+      expect(
+        formatForDisplay(appHotkeys['review.help'].defaultHotkey, {
+          ...options,
+          platform,
+        }),
+      ).toBe('?');
+    },
+  );
 });

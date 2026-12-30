@@ -39,6 +39,8 @@
     contextFiles?: ContextSource;
     /** Without it, diffs show no review threads and can't be commented on. */
     comments?: ReviewComments;
+    /** Esc with nothing left to close leaves this view; returns whether it did. */
+    onback?: () => boolean;
   };
 </script>
 
@@ -61,6 +63,7 @@
     filterFiles,
     pruneFileTree,
   } from '#lib/review/fileTree.ts';
+  import { getReviewNavigator } from '#lib/review/reviewNavigator.svelte.ts';
 
   let {
     files,
@@ -68,6 +71,7 @@
     viewedNotice,
     contextFiles,
     comments,
+    onback,
   }: ReviewWorkspaceProps = $props();
 
   // The file tree can fold away to give the diffs its width. It stays mounted
@@ -168,6 +172,26 @@
     await tick();
     document.getElementById(anchor(path))?.scrollIntoView({ block: 'start' });
   }
+
+  // J/K and the arrow keys walk the cards as filtered, in tree order. Moving
+  // only selects; Enter opens through the card's own `open` binding.
+  const navigator = getReviewNavigator();
+  $effect(() =>
+    navigator?.register({
+      items: () => visible.map((f) => ({ key: f.filename, path: f.filename })),
+      element: (key) => document.getElementById(anchor(key)),
+      onfocus: (key) => {
+        selected = key;
+      },
+      back: () => onback?.() ?? false,
+    }),
+  );
+  $effect(() => {
+    const keys = visible.map((f) => f.filename);
+    // Lines are counted per layout, so switching starts the cursor over.
+    const version = `files:${layout}`;
+    navigator?.reconcile(keys, version);
+  });
 </script>
 
 <!-- Figma "Review layout" (node 21:482): file navigation and diff workspace. -->

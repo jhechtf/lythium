@@ -168,6 +168,29 @@ describe('PrInfoPanel', () => {
     await expect.element(text('hubot')).toBeVisible();
   });
 
+  it('shows its shortcut and can be opened and closed from outside', async () => {
+    const screen = await render(PrInfoPanel, {
+      details: Promise.resolve(details),
+      checks: Promise.resolve(checks),
+      open: false,
+      shortcut: 'Shift+I',
+      keyshortcuts: 'Shift+I',
+    });
+    const reopen = page.getByRole('button', { name: 'PR info' });
+    await expect.element(reopen).toHaveAttribute('aria-expanded', 'false');
+    await expect
+      .element(reopen)
+      .toHaveAttribute('aria-keyshortcuts', 'Shift+I');
+    await expect.element(text('hubot')).not.toBeInTheDocument();
+    await screen.rerender({ open: true });
+    await expect.element(text('hubot')).toBeVisible();
+    const collapse = page.getByRole('button', { name: 'Collapse PR info' });
+    await expect.element(collapse).toHaveAttribute('aria-expanded', 'true');
+    await expect
+      .element(collapse.getByText('Shift+I', { exact: true }))
+      .toBeVisible();
+  });
+
   it('collapses and expands', async () => {
     await show();
     await page.getByRole('button', { name: 'Collapse PR info' }).click();

@@ -45,6 +45,11 @@ const markers: Record<DiffLineType, string> = {
     side = null,
     class: className,
   }: DiffLineProps = $props();
+
+  // The number on this row's own side, as GitHub positions comments.
+  const line = $derived(
+    side === 'old' || (!side && type === 'removed') ? oldNumber : newNumber,
+  );
 </script>
 
 <!--
@@ -52,7 +57,7 @@ const markers: Record<DiffLineType, string> = {
   The theme is the inherited `color-scheme` (via `light-dark()`); force it on an
   ancestor. Line numbers are shown exactly as supplied by the caller.
 -->
-<div class={["diff-line", type, className]} data-type={type}>
+<div class={["diff-line", type, className]} data-type={type} data-line={line ?? undefined}>
   <div class="gutter" class:single={side}>
     {#if side !== 'new'}<span class="number old">{oldNumber ?? ''}</span>{/if}
     {#if side !== 'old'}<span class="number new">{newNumber ?? ''}</span>{/if}

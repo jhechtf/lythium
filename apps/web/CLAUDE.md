@@ -67,6 +67,8 @@ The root `+layout.svelte` mounts `<Command>` (command palette) and `<ToastPortal
 
 Keyboard shortcuts use TanStack Hotkeys (`@tanstack/svelte-hotkeys`); don't add `keydown` listeners for them. Declare each one in `src/lib/hotkeys/appHotkeys.ts` (use `Mod` for ⌘/Ctrl), then call `createHotkey(appHotkeys['<id>'], callback)` in the component that owns the action, or `createHotkeyAttachment` for one that only applies inside an element. Show labels with `getFormatForDisplay()`, never hard-coded key names. The root layout provides the catalog and the visitor's platform, which `+layout.server.ts` reads from the user agent. `appHotkeys.spec.ts` fails if two shortcuts conflict.
 
+Review-page keys (LYT-126) are bound in `<ReviewHotkeys>` and act through `ReviewNavigator` (`src/lib/review/reviewNavigator.svelte.ts`), which the PR page provides as context. `<ReviewWorkspace>` and `<GuidedReview>` register their visible cards with it; it only moves a cursor (`data-review-cursor`, styled in `app.css`), opens and closes cards and opens a line's comment box, and never saves. `keyBelongsElsewhere` leaves keys to text fields, open dialogs and focused controls.
+
 Key deps: `lucide-svelte` (icons), `cva` (variant classes), `arktype` (runtime validation), `runed` (Svelte utilities).
 
 # Tests

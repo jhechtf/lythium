@@ -9,10 +9,18 @@
     details: Promise<PRDetailsResponse | null>;
     /** Resolves to null when it couldn't be loaded; must not reject. */
     checks: Promise<PRChecksResponse | null>;
+    /** Whether the panel is expanded. Defaults to open. */
+    open?: boolean;
+    /** Label of the shortcut that toggles the panel, shown on its toggle. */
+    shortcut?: string;
+    /** The same shortcut for `aria-keyshortcuts`, e.g. `Shift+I`. */
+    keyshortcuts?: string;
   };
 </script>
 
 <script lang="ts">
+  import { PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-svelte';
+  import Keycap from '#components/keycap/keycap.svelte';
   import Skeleton from '#components/skeleton/skeleton.svelte';
   import {
     CHECK_STATES,
@@ -23,9 +31,13 @@
     type Tone,
   } from '#lib/review/prInfo.ts';
 
-  let { details, checks }: PrInfoPanelProps = $props();
-
-  let open = $state(true);
+  let {
+    details,
+    checks,
+    open = $bindable(true),
+    shortcut,
+    keyshortcuts,
+  }: PrInfoPanelProps = $props();
 
   // Any CI integration can set a check's URL, so only link to web pages.
   const isWebUrl = (url: string | null) => /^https?:\/\//i.test(url ?? '');
@@ -45,15 +57,28 @@
 
 <!-- Figma "03 · PR info — collapsible" (node 85:3325). -->
 <aside class={['panel', { open }]} aria-label="PR info">
+  <!-- Figma "Collapse PR info" (node 98:5800); collapsed, it is the way back. -->
   <button
     type="button"
     class="custom toggle"
     aria-expanded={open}
+    aria-keyshortcuts={keyshortcuts}
+    title={open ? undefined : 'Show PR info'}
     onclick={() => {
       open = !open;
     }}
   >
-    {open ? 'Collapse PR info' : 'PR info'}
+    <span class="toggle-label">
+      {#if open}
+        <PanelRightCloseIcon size={14} aria-hidden="true" />
+      {:else}
+        <PanelRightOpenIcon size={14} aria-hidden="true" />
+      {/if}
+      {open ? 'Collapse PR info' : 'PR info'}
+    </span>
+    {#if shortcut}
+      <Keycap aria-hidden="true">{shortcut}</Keycap>
+    {/if}
   </button>
 
   {#if open}
@@ -199,6 +224,8 @@
 </aside>
 
 <style>
+  @reference "#app.css";
+
   .panel {
     --border: light-dark(#e2e8f0, #21262d);
     --text: light-dark(#0f172a, #c9d1d9);
@@ -215,13 +242,29 @@
   }
 
   .toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: --spacing(2);
     width: 100%;
-    padding: 8px 12px;
+    padding: --spacing(2) --spacing(3);
     border-bottom: 1px solid var(--border);
     color: var(--text);
     font-weight: var(--font-weight-semibold);
     text-align: left;
+    white-space: nowrap;
     cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: -2px;
+    }
+  }
+
+  .toggle-label {
+    display: flex;
+    align-items: center;
+    gap: --spacing(1.5);
   }
 
   section {

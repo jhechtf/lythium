@@ -148,3 +148,19 @@ body {
     }
   }
 }
+
+/*
+ * The review page's keyboard cursor (LYT-126), drawn by ReviewNavigator on the
+ * file card and diff line it is on. Outlines sit above the rows' own colors.
+ */
+[data-review-cursor="file"] {
+  outline: 2px solid var(--color-focus-token);
+  outline-offset: 2px;
+}
+
+[data-review-cursor="line"] {
+  outline: 2px solid var(--color-focus-token);
+  outline-offset: -2px;
+  /* Clear of the card's sticky header when scrolled to. */
+  scroll-margin-block: --spacing(12);
+}

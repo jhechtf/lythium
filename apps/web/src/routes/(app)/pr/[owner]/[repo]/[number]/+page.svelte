@@ -1,18 +1,76 @@
 <script lang="ts">
+  import { getFormatForDisplay } from '@tanstack/svelte-hotkeys';
   import { untrack } from 'svelte';
   import DiffStats from '#components/diffStats/diffStats.svelte';
   import FinishReview from '#components/finishReview/finishReview.svelte';
   import GuidedReview from '#components/guidedReview/guidedReview.svelte';
   import PrInfoPanel from '#components/prInfoPanel/prInfoPanel.svelte';
   import ProgressIndicator from '#components/progressIndicator/progressIndicator.svelte';
+  import ReviewHotkeys from '#components/reviewHotkeys/reviewHotkeys.svelte';
+  import ShortcutHelp from '#components/shortcutHelp/shortcutHelp.svelte';
+  import ShortcutHints, {
+    type ShortcutHint,
+  } from '#components/shortcutHints/shortcutHints.svelte';
+  import { type AppHotkeyId, appHotkeys } from '#lib/hotkeys/appHotkeys.ts';
   import { contextBase, createContextApi } from '#lib/review/contextApi.ts';
   import { diffTotals } from '#lib/review/fileTree.ts';
   import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
   import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
   import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
+  import {
+    ReviewNavigator,
+    setReviewNavigator,
+  } from '#lib/review/reviewNavigator.svelte.ts';
   import { prHref } from '#lib/review/stackNav.ts';
 
   let { data } = $props();
+
+  // Keyboard navigation (LYT-126). The views below register their cards; the
+  // cursor belongs to one PR, so another PR starts it over.
+  const navigator = new ReviewNavigator();
+  setReviewNavigator(navigator);
+  $effect(() => () => navigator.dispose());
+  $effect(() => {
+    void [data.owner, data.repo, data.number];
+    untrack(() => navigator.reset());
+  });
+
+  let infoOpen = $state(true);
+  let helpOpen = $state(false);
+
+  const formatForDisplay = getFormatForDisplay();
+  const keys = (id: AppHotkeyId) =>
+    formatForDisplay(appHotkeys[id].defaultHotkey);
+  const hints: ShortcutHint[] = $derived([
+    {
+      keys: `${keys('review.nextFile')} / ${keys('review.previousFile')}`,
+      label: 'Navigate files',
+    },
+    {
+      keys: `${keys('review.previousLine')} / ${keys('review.nextLine')}`,
+      label: 'Move between lines',
+    },
+    { keys: keys('review.open'), label: 'Open / expand' },
+    { keys: keys('review.back'), label: 'Return / close' },
+    { keys: keys('review.help'), label: 'All shortcuts' },
+  ]);
+  const shortcuts: ShortcutHint[] = $derived([
+    { keys: keys('review.nextFile'), label: 'Next file' },
+    { keys: keys('review.previousFile'), label: 'Previous file' },
+    { keys: keys('review.nextLine'), label: 'Next line in the file' },
+    { keys: keys('review.previousLine'), label: 'Previous line in the file' },
+    {
+      keys: keys('review.open'),
+      label: 'Open the file, step into its lines, or comment on the line',
+    },
+    {
+      keys: keys('review.back'),
+      label: 'Leave the line, close the file, or go back',
+    },
+    { keys: keys('review.togglePrInfo'), label: 'Show or hide PR info' },
+    { keys: keys('palette.open'), label: 'Open the command palette' },
+    { keys: keys('review.help'), label: 'Show all shortcuts' },
+  ]);
 
   // The stack runs bottom to top and ends at the requested PR.
   const item = $derived(
@@ -147,6 +205,18 @@
     </div>
   </header>
 
+  <ShortcutHints {hints} focus={navigator.focus} />
+  <ShortcutHelp bind:open={helpOpen} {shortcuts} />
+  <ReviewHotkeys
+    {navigator}
+    onhelp={() => {
+      helpOpen = true;
+    }}
+    ontoggleinfo={() => {
+      infoOpen = !infoOpen;
+    }}
+  />
+
   {#if submitted && position >= 0}
     <nav class="stack" aria-label="Submitted stack">
       <span>PR {position + 1} of {submitted.length} in this stack</span>
@@ -203,7 +273,13 @@
         {author}
         dismissScope="{data.owner}/{data.repo}#{data.number}"
       />
-      <PrInfoPanel details={data.details} checks={data.checks} />
+      <PrInfoPanel
+        details={data.details}
+        checks={data.checks}
+        bind:open={infoOpen}
+        shortcut={keys('review.togglePrInfo')}
+        keyshortcuts={appHotkeys['review.togglePrInfo'].defaultHotkey}
+      />
     </div>
   {/key}
 </div>
