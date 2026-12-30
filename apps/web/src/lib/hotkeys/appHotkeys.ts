@@ -22,14 +22,9 @@ export const appHotkeys = defineAppHotkeys({
   'review.previousLine': { hotkey: 'ArrowUp', meta: { name: 'Previous line' } },
   'review.open': { hotkey: 'Enter', meta: { name: 'Open or expand' } },
   'review.back': { hotkey: 'Escape', meta: { name: 'Return or close' } },
-  // `?` is Shift+/ on most layouts. Registered both by its key and as the
-  // shifted character, since the event reports `?` with Shift held; opening
-  // help twice is harmless.
-  'review.help': { hotkey: 'Shift+/', meta: { name: 'Show all shortcuts' } },
-  'review.helpShifted': {
-    hotkey: 'Shift+?' as never,
-    meta: { name: 'Show all shortcuts' },
-  },
+  // Bound to the character, so it fires for `?` however the layout types it
+  // (Shift+/ on US keyboards); `/` alone doesn't match.
+  'review.help': { hotkey: '?', meta: { name: 'Show all shortcuts' } },
   'review.togglePrInfo': {
     hotkey: 'Shift+I',
     meta: { name: 'Toggle PR info' },

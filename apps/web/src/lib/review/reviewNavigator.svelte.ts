@@ -319,7 +319,7 @@ export class ReviewNavigator {
       el.removeAttribute(CURSOR_ATTR);
     }
     const card = this.#card();
-    this.#observe(card?.parentElement ?? null);
+    this.#observe(card);
     if (!card) {
       this.#line = null;
       return;
@@ -342,14 +342,18 @@ export class ReviewNavigator {
     this.#line = lineNumber(rows[index]);
   }
 
-  #observe(root: Element | null) {
-    if (root === this.#observed) return;
+  #observe(card: HTMLElement | null) {
+    if (card === this.#observed) return;
     this.#observer?.disconnect();
-    this.#observed = root;
-    if (!root) return;
+    this.#observed = card;
+    if (!card) return;
     this.#observer ??= new MutationObserver(() => this.#schedulePaint());
-    // Opening, closing or re-highlighting a card replaces its rows.
-    this.#observer.observe(root, { childList: true, subtree: true });
+    // Opening, closing or re-highlighting the card replaces its rows.
+    this.#observer.observe(card, { childList: true, subtree: true });
+    // A re-render can also swap the card itself; other cards' rows don't matter.
+    if (card.parentElement) {
+      this.#observer.observe(card.parentElement, { childList: true });
+    }
   }
 }
 

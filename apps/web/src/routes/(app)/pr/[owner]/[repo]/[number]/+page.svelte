@@ -41,8 +41,6 @@
   const formatForDisplay = getFormatForDisplay();
   const keys = (id: AppHotkeyId) =>
     formatForDisplay(appHotkeys[id].defaultHotkey);
-  // Help is bound to Shift+/ and shown as the character it types.
-  const helpKey = '?';
   const hints: ShortcutHint[] = $derived([
     {
       keys: `${keys('review.nextFile')} / ${keys('review.previousFile')}`,
@@ -54,7 +52,7 @@
     },
     { keys: keys('review.open'), label: 'Open / expand' },
     { keys: keys('review.back'), label: 'Return / close' },
-    { keys: helpKey, label: 'All shortcuts' },
+    { keys: keys('review.help'), label: 'All shortcuts' },
   ]);
   const shortcuts: ShortcutHint[] = $derived([
     { keys: keys('review.nextFile'), label: 'Next file' },
@@ -71,7 +69,7 @@
     },
     { keys: keys('review.togglePrInfo'), label: 'Show or hide PR info' },
     { keys: keys('palette.open'), label: 'Open the command palette' },
-    { keys: helpKey, label: 'Show all shortcuts' },
+    { keys: keys('review.help'), label: 'Show all shortcuts' },
   ]);
 
   // The stack runs bottom to top and ends at the requested PR.

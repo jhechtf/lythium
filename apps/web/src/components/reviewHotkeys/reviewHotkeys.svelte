@@ -39,12 +39,10 @@
   bind('review.previousLine', () => navigator.previousLine(), true);
   bind('review.open', () => navigator.open(), true);
   bind('review.back', () => navigator.back());
-  const help = () => {
+  bind('review.help', () => {
     onhelp();
     return true;
-  };
-  bind('review.help', help);
-  bind('review.helpShifted', help);
+  });
   bind('review.togglePrInfo', () => {
     ontoggleinfo();
     return true;

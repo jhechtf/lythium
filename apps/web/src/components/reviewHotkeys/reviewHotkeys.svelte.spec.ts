@@ -46,14 +46,15 @@ describe('ReviewHotkeys', () => {
     expect(navigator.back).toHaveBeenCalledOnce();
   });
 
-  it('opens help on ? as typed, Shift held', async () => {
+  it('opens help once on ?, Shift held or not, but not on /', async () => {
     const { onhelp, navigator } = setup();
     await userEvent.keyboard('{Shift>}?{/Shift}');
-    await expect.poll(() => onhelp.mock.calls.length).toBeGreaterThan(0);
-    // `/` alone is not `?`.
-    onhelp.mockClear();
+    await expect.poll(() => onhelp.mock.calls.length).toBe(1);
+    // Layouts that type `?` without Shift.
+    await userEvent.keyboard('?');
+    await expect.poll(() => onhelp.mock.calls.length).toBe(2);
     await userEvent.keyboard('/');
-    expect(onhelp).not.toHaveBeenCalled();
+    expect(onhelp).toHaveBeenCalledTimes(2);
     expect(navigator.nextFile).not.toHaveBeenCalled();
   });
 
@@ -79,6 +80,23 @@ describe('ReviewHotkeys', () => {
     expect(ontoggleinfo).not.toHaveBeenCalled();
     expect(onhelp).not.toHaveBeenCalled();
     expect((field.element() as HTMLTextAreaElement).value).toContain('jkI?');
+  });
+
+  it('leaves ? to an open dialog', async () => {
+    const { onhelp } = setup();
+    const dialog = document.createElement('dialog');
+    dialog.append(document.createElement('button'));
+    document.body.append(dialog);
+    try {
+      dialog.showModal();
+      await userEvent.keyboard('?');
+      expect(onhelp).not.toHaveBeenCalled();
+      dialog.close();
+      await userEvent.keyboard('?');
+      await expect.poll(() => onhelp.mock.calls.length).toBe(1);
+    } finally {
+      dialog.remove();
+    }
   });
 
   it('lets the command palette keep Mod+K and its own keys', async () => {

@@ -4,7 +4,7 @@ import type {
   ReviewGroupsResponse,
   ReviewProgressResponse,
 } from '@lythium/api/types';
-import { flushSync } from 'svelte';
+import { settled } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -12,13 +12,14 @@ import '../../app.css';
 import GuidedReview from '#components/guidedReview/guidedReview.svelte';
 import Fixture from '#components/reviewWorkspace/navigation.fixture.svelte';
 import ReviewWorkspace from '#components/reviewWorkspace/reviewWorkspace.svelte';
-import type { ApiResult, GuidedApi } from './guidedApi.ts';
+import type { GuidedApi } from './guidedApi.ts';
 import { GuidedReviewState } from './guidedReview.svelte.ts';
 import {
   CURSOR_ATTR,
   keyBelongsElsewhere,
   ReviewNavigator,
 } from './reviewNavigator.svelte.ts';
+import { ok } from './testing.ts';
 
 const file = (filename: string, patch: string, changes = 2): DiffFile => ({
   filename,
@@ -52,121 +53,163 @@ async function workspace(props: Record<string, unknown> = {}) {
   return { navigator, save, screen };
 }
 
-/** Runs an action, then lets the cursor repaint after the DOM settles. */
-async function act(run: () => boolean) {
-  const used = run();
-  flushSync();
-  await new Promise((r) => setTimeout(r, 0));
-  return used;
-}
+/**
+ * Resolves after the next DOM change under `target`. Observers are notified in
+ * the order they were made, so the navigator's has run, and any repaint it
+ * queued has drawn, by the time this resolves.
+ */
+const mutated = (target: Node) =>
+  new Promise<void>((resolve) => {
+    const seen = new MutationObserver(() => {
+      seen.disconnect();
+      resolve();
+    });
+    seen.observe(target, { childList: true, subtree: true });
+  });
 
 beforeEach(() => page.viewport(1280, 800));
 
 describe('ReviewNavigator in all files', () => {
   it('walks the cards in tree order with J and K, clamped at both ends', async () => {
     const { navigator } = await workspace();
-    expect(navigator.focus).toBeNull();
+    await expect.poll(() => navigator.focus).toBeNull();
 
-    expect(await act(() => navigator.previousFile())).toBe(true);
-    expect(navigator.focus?.path).toBe('src/a.ts');
-    expect(cursor('file')[0]).toBe(card('src/a.ts'));
+    expect(navigator.previousFile()).toBe(true);
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/a.ts');
+    await expect.poll(() => cursor('file')[0]).toBe(card('src/a.ts'));
 
-    await act(() => navigator.nextFile());
-    await act(() => navigator.nextFile());
-    await act(() => navigator.nextFile());
-    expect(navigator.focus?.path).toBe('z.ts');
-    expect(cursor('file')).toHaveLength(1);
-    expect(cursor('file')[0]).toBe(card('z.ts'));
+    navigator.nextFile();
+    await settled();
+    navigator.nextFile();
+    await settled();
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('z.ts');
+    await expect.poll(() => cursor('file')).toHaveLength(1);
+    await expect.poll(() => cursor('file')[0]).toBe(card('z.ts'));
     await expect
       .element(page.getByRole('button', { name: 'z.ts', exact: true }))
       .toHaveAttribute('aria-current', 'true');
 
-    await act(() => navigator.previousFile());
-    expect(navigator.focus?.path).toBe('src/big.ts');
+    navigator.previousFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/big.ts');
   });
 
   it('opens a collapsed file with Enter, then moves between its lines', async () => {
     const { navigator } = await workspace();
-    await act(() => navigator.nextFile());
-    await act(() => navigator.nextFile());
-    expect(navigator.focus?.path).toBe('src/big.ts');
+    navigator.nextFile();
+    await settled();
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/big.ts');
     expect(card('src/big.ts')?.open).toBe(false);
 
     // A closed file has no lines, so the arrows are left to scroll the page.
-    expect(await act(() => navigator.nextLine())).toBe(false);
-    expect(await act(() => navigator.open())).toBe(true);
+    expect(navigator.nextLine()).toBe(false);
+    await settled();
+    expect(navigator.open()).toBe(true);
+    await settled();
     await expect.poll(() => card('src/big.ts')?.open).toBe(true);
+    // The opened card renders its rows on the toggle event.
+    await expect
+      .poll(() => card('src/big.ts')?.querySelector('[data-line]'))
+      .toBeTruthy();
 
-    expect(await act(() => navigator.nextLine())).toBe(true);
-    expect(cursorLine()).toBe('1');
-    expect(navigator.focus).toEqual({ path: 'src/big.ts', line: 1 });
-    await act(() => navigator.nextLine());
-    await act(() => navigator.nextLine());
+    expect(navigator.nextLine()).toBe(true);
+    await settled();
+    await expect.poll(() => cursorLine()).toBe('1');
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/big.ts', line: 1 });
+    navigator.nextLine();
+    await settled();
+    navigator.nextLine();
+    await settled();
     // Clamped at the last line: `-x` then `+y`, both line 1 on their side.
-    expect(navigator.lineIndex).toBe(1);
-    expect(cursor('line')[0]?.dataset.type).toBe('added');
-    await act(() => navigator.previousLine());
-    expect(cursor('line')[0]?.dataset.type).toBe('removed');
+    await expect.poll(() => navigator.lineIndex).toBe(1);
+    await expect.poll(() => cursor('line')[0]?.dataset.type).toBe('added');
+    navigator.previousLine();
+    await settled();
+    await expect.poll(() => cursor('line')[0]?.dataset.type).toBe('removed');
   });
 
   it('backs out with Esc: the line, then the file, then the cursor', async () => {
     const { navigator } = await workspace();
-    await act(() => navigator.nextFile());
-    await act(() => navigator.open());
-    expect(navigator.lineIndex).toBe(0);
-    expect(cursor('line')).toHaveLength(1);
+    navigator.nextFile();
+    await settled();
+    navigator.open();
+    await settled();
+    await expect.poll(() => navigator.lineIndex).toBe(0);
+    await expect.poll(() => cursor('line')).toHaveLength(1);
 
-    expect(await act(() => navigator.back())).toBe(true);
-    expect(navigator.lineIndex).toBeNull();
-    expect(cursor('line')).toHaveLength(0);
+    expect(navigator.back()).toBe(true);
+    await settled();
+    await expect.poll(() => navigator.lineIndex).toBeNull();
+    await expect.poll(() => cursor('line')).toHaveLength(0);
     expect(card('src/a.ts')?.open).toBe(true);
 
-    expect(await act(() => navigator.back())).toBe(true);
+    expect(navigator.back()).toBe(true);
+    await settled();
     await expect.poll(() => card('src/a.ts')?.open).toBe(false);
-    expect(navigator.focus?.path).toBe('src/a.ts');
+    await expect.poll(() => navigator.focus?.path).toBe('src/a.ts');
 
-    expect(await act(() => navigator.back())).toBe(true);
-    expect(navigator.focus).toBeNull();
-    expect(cursor('file')).toHaveLength(0);
-    expect(await act(() => navigator.back())).toBe(false);
+    expect(navigator.back()).toBe(true);
+    await settled();
+    await expect.poll(() => navigator.focus).toBeNull();
+    await expect.poll(() => cursor('file')).toHaveLength(0);
+    expect(navigator.back()).toBe(false);
+    await settled();
   });
 
   it('leaves the view with Esc when it can go back', async () => {
     const onback = vi.fn(() => true);
     const { navigator } = await workspace({ onback });
-    expect(await act(() => navigator.back())).toBe(true);
+    expect(navigator.back()).toBe(true);
+    await settled();
     expect(onback).toHaveBeenCalledOnce();
   });
 
   it('skips the blanks of the side-by-side layout and reads each side', async () => {
     const { navigator } = await workspace();
-    await act(() => navigator.nextFile());
-    expect(navigator.focus?.path).toBe('src/a.ts');
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/a.ts');
     await page.getByText('Side-by-side').click();
     // A new layout starts the cursor over.
     await expect.poll(() => navigator.focus).toBeNull();
 
-    await act(() => navigator.nextFile());
+    navigator.nextFile();
+    await settled();
     const lines: (string | undefined)[] = [];
     for (let i = 0; i < 4; i++) {
-      await act(() => navigator.nextLine());
+      navigator.nextLine();
+      await settled();
       lines.push(cursorLine());
     }
     // ` four` on both sides, then `+five` opposite a blank; clamped after.
     expect(lines).toEqual(['4', '4', '5', '5']);
-    expect(cursor('line')[0]?.closest('.side')?.classList.contains('new')).toBe(
-      true,
-    );
+    await expect
+      .poll(() =>
+        cursor('line')[0]?.closest('.side')?.classList.contains('new'),
+      )
+      .toBe(true);
   });
 
   it('keeps the line while highlighted rows replace the plain ones', async () => {
     const { navigator } = await workspace({
       comments: { threads: new Map() },
     });
-    await act(() => navigator.nextFile());
-    await act(() => navigator.nextLine());
-    await act(() => navigator.nextLine());
-    expect(navigator.focus).toEqual({ path: 'src/a.ts', line: 5 });
+    navigator.nextFile();
+    await settled();
+    navigator.nextLine();
+    await settled();
+    navigator.nextLine();
+    await settled();
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/a.ts', line: 5 });
     await expect
       .poll(() => card('src/a.ts')?.querySelector('.shiki-hunk'), {
         timeout: 10000,
@@ -175,26 +218,71 @@ describe('ReviewNavigator in all files', () => {
     await expect
       .poll(() => cursor('line')[0]?.closest('.shiki-hunk'))
       .not.toBeNull();
-    expect(cursor('line')[0]?.dataset.commentLine).toBe('5');
-    expect(navigator.focus).toEqual({ path: 'src/a.ts', line: 5 });
+    await expect.poll(() => cursor('line')[0]?.dataset.commentLine).toBe('5');
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/a.ts', line: 5 });
+  });
+
+  it("repaints for the focused card's rows, not another card's", async () => {
+    const { navigator } = await workspace();
+    navigator.nextFile();
+    await settled();
+    navigator.nextLine();
+    await settled();
+    expect(navigator.focus).toEqual({ path: 'src/a.ts', line: 4 });
+    // Every repaint clears and redraws the cursor attributes.
+    let painted = 0;
+    const paints = new MutationObserver((records) => {
+      painted += records.length;
+    });
+    const repaints = () => painted + paints.takeRecords().length;
+    paints.observe(document.body, {
+      attributes: true,
+      attributeFilter: [CURSOR_ATTR],
+      subtree: true,
+    });
+    try {
+      const sibling = card('z.ts')?.querySelector('[data-line]');
+      expect(sibling).toBeInstanceOf(HTMLElement);
+      if (!sibling) return;
+      let seen = mutated(sibling);
+      sibling.append(document.createElement('span'));
+      await seen;
+      expect(repaints()).toBe(0);
+
+      // A row of the focused card re-rendered: the cursor moves to its replacement.
+      const row = cursor('line')[0];
+      const copy = row.cloneNode(true) as HTMLElement;
+      copy.removeAttribute(CURSOR_ATTR);
+      seen = mutated(card('src/a.ts') as HTMLElement);
+      row.replaceWith(copy);
+      await seen;
+      expect(cursor('line')[0]).toBe(copy);
+      expect(repaints()).toBeGreaterThan(0);
+    } finally {
+      paints.disconnect();
+    }
   });
 
   it('drops the cursor when a filter hides its file, and keeps it otherwise', async () => {
     const { navigator } = await workspace();
-    await act(() => navigator.nextFile());
+    navigator.nextFile();
+    await settled();
     const input = page.getByPlaceholder('Filter files...');
     await input.fill('src');
     await expect
       .element(page.getByText('Showing 2 of 3 changed files.'))
       .toBeVisible();
-    expect(navigator.focus?.path).toBe('src/a.ts');
+    await expect.poll(() => navigator.focus?.path).toBe('src/a.ts');
     await input.fill('z.ts');
     await expect.poll(() => navigator.focus).toBeNull();
     await input.fill('nothing');
     await expect
       .element(page.getByText('No changed files match “nothing”.'))
       .toBeVisible();
-    expect(await act(() => navigator.nextFile())).toBe(false);
+    expect(navigator.nextFile()).toBe(false);
+    await settled();
   });
 
   it('never saves a Viewed mark or anything else while navigating', async () => {
@@ -209,7 +297,8 @@ describe('ReviewNavigator in all files', () => {
       () => navigator.nextFile(),
       () => navigator.open(),
     ]) {
-      await act(step);
+      step();
+      await settled();
     }
     expect(save).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -218,17 +307,17 @@ describe('ReviewNavigator in all files', () => {
 
   it('stops when its view goes away', async () => {
     const { navigator, screen } = await workspace();
-    await act(() => navigator.nextFile());
+    navigator.nextFile();
+    await settled();
     await screen.unmount();
     expect(navigator.scope).toBeNull();
-    expect(navigator.focus).toBeNull();
-    expect(await act(() => navigator.nextFile())).toBe(false);
+    await expect.poll(() => navigator.focus).toBeNull();
+    expect(navigator.nextFile()).toBe(false);
+    await settled();
   });
 });
 
 const HEAD = 'head1';
-const ok = <T>(data: T): Promise<ApiResult<T>> =>
-  Promise.resolve({ ok: true, data });
 
 const guidedFiles = [
   file('src/api.ts', '@@ -1,4 +1,4 @@\n one\n-two\n+TWO\n three\n-four\n+FOUR'),
@@ -309,24 +398,37 @@ describe('ReviewNavigator in a review group', () => {
     const cards = () => [...document.querySelectorAll('.group-file-card')];
     expect(cards()).toHaveLength(2);
 
-    await act(() => navigator.nextFile());
-    expect(cursor('file')[0]).toBe(cards()[0]);
-    await act(() => navigator.nextLine());
-    expect(navigator.focus).toEqual({ path: 'src/api.ts', line: 2 });
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => cursor('file')[0]).toBe(cards()[0]);
+    navigator.nextLine();
+    await settled();
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/api.ts', line: 2 });
 
-    await act(() => navigator.nextFile());
-    expect(cursor('file')[0]).toBe(cards()[1]);
-    expect(navigator.focus).toEqual({ path: 'src/api.ts', line: null });
-    await act(() => navigator.nextLine());
-    expect(navigator.focus).toEqual({ path: 'src/api.ts', line: 4 });
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => cursor('file')[0]).toBe(cards()[1]);
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/api.ts', line: null });
+    navigator.nextLine();
+    await settled();
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/api.ts', line: 4 });
   });
 
   it('opens the comment box on the focused line with Enter, without saving', async () => {
     const { api, navigator } = await guided();
-    await act(() => navigator.nextFile());
-    await act(() => navigator.open());
-    expect(navigator.focus?.line).toBe(2);
-    expect(await act(() => navigator.open())).toBe(true);
+    navigator.nextFile();
+    await settled();
+    navigator.open();
+    await settled();
+    await expect.poll(() => navigator.focus?.line).toBe(2);
+    expect(navigator.open()).toBe(true);
+    await settled();
     const box = page.getByRole('textbox', { name: /Comment on .* line 2/ });
     await expect.element(box).toHaveFocus();
     // Keys typed in the comment box are the reviewer's own.
@@ -339,15 +441,17 @@ describe('ReviewNavigator in a review group', () => {
 
   it('starts over in another group', async () => {
     const { navigator } = await guided();
-    await act(() => navigator.nextFile());
-    expect(navigator.focus).not.toBeNull();
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus).not.toBeNull();
     await page.getByRole('button', { name: /User interface/ }).click();
     await expect
       .element(page.getByRole('heading', { name: 'User interface' }))
       .toBeVisible();
     await expect.poll(() => navigator.focus).toBeNull();
-    await act(() => navigator.nextFile());
-    expect(navigator.focus?.path).toBe('src/ui.ts');
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/ui.ts');
   });
 
   it('returns from all files to the groups with Esc', async () => {
@@ -356,7 +460,8 @@ describe('ReviewNavigator in a review group', () => {
     await expect
       .element(page.getByRole('heading', { name: 'Files Review' }))
       .toBeVisible();
-    expect(await act(() => navigator.back())).toBe(true);
+    expect(navigator.back()).toBe(true);
+    await settled();
     await expect
       .element(page.getByRole('heading', { name: 'API changes' }))
       .toBeVisible();
