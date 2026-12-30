@@ -1214,3 +1214,36 @@ describe('GET PR details with the shared parent resolver', () => {
     expect(((await res.json()) as PRDetailsResponse).parent_pr).toBeNull();
   });
 });
+
+describe('GET PR details description', () => {
+  const details = async (p: GithubPRFull) => {
+    stubGithub({
+      ...reads(p),
+      'GET /repos/o/r/pulls/7/commits': json([
+        { sha: SHA, commit: { message: 'x' } },
+      ]),
+    });
+    const res = await app.request('/repos/github/o/r/pr/7', {
+      headers: { Authorization: 'Bearer t' },
+    });
+    return (await res.json()) as PRDetailsResponse;
+  };
+
+  it('asks GitHub for the rendered description and returns both forms', async () => {
+    const out = await details(
+      pr({ body: '**Why**', body_html: '<p><strong>Why</strong></p>' }),
+    );
+    expect(out.body).toBe('**Why**');
+    expect(out.body_html).toBe('<p><strong>Why</strong></p>');
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => String(url).endsWith('/pulls/7'));
+    expect(call?.[1]?.headers).toMatchObject({
+      Accept: 'application/vnd.github.full+json',
+    });
+  });
+
+  it.each([null, '', undefined])('is null for %j', async (body_html) => {
+    expect((await details(pr({ body: null, body_html }))).body_html).toBeNull();
+  });
+});

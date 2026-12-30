@@ -13,6 +13,8 @@ export interface GithubPRFull {
   number: number;
   title: string;
   body: string | null;
+  /** Only with `GITHUB_FULL_MEDIA_TYPE`. */
+  body_html?: string | null;
   html_url: string;
   state: 'open' | 'closed';
   draft?: boolean;
@@ -226,6 +228,7 @@ export function buildPRDetails(input: {
     number: pr.number,
     title: pr.title,
     body: pr.body,
+    body_html: pr.body_html || null,
     html_url: pr.html_url,
     state,
     author: pr.user?.login ?? null,

@@ -43,6 +43,12 @@ export const localFailure = (status: number): FetchResult => ({
 });
 
 /**
+ * Asks for Markdown fields both as source (`body`) and as the HTML GitHub
+ * rendered and sanitized (`body_html`).
+ */
+export const GITHUB_FULL_MEDIA_TYPE = 'application/vnd.github.full+json';
+
+/**
  * GET from the GitHub API. Never throws: a timeout comes back as 504 and a
  * network error or unreadable body as 502, so callers' `upstreamError`
  * mapping applies instead of Hono's generic 500.
@@ -51,10 +57,11 @@ export async function githubFetch(
   path: string,
   token: string,
   timeoutMs = GITHUB_TIMEOUT_MS,
+  accept?: string,
 ): Promise<FetchResult> {
   try {
     const res = await fetch(`https://api.github.com${path}`, {
-      headers: githubHeaders(token),
+      headers: { ...githubHeaders(token), ...(accept && { Accept: accept }) },
       signal: AbortSignal.timeout(timeoutMs),
     });
     const data: unknown = res.ok ? await res.json() : await res.text();

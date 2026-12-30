@@ -146,7 +146,14 @@ export interface PRChecksResponse {
 export interface PRDetailsResponse {
   number: number;
   title: string;
+  /** The description's Markdown source. */
   body: string | null;
+  /**
+   * The description as GitHub rendered and sanitized it; null when empty.
+   * Images from private repositories have signed URLs that expire within
+   * minutes, so don't store it.
+   */
+  body_html: string | null;
   html_url: string;
   state: PRState;
   author: string | null;
