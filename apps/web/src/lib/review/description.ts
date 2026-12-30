@@ -8,8 +8,12 @@ export type Description = {
   images: string[];
 };
 
-/** `Closes #12`, `Fixes LYT-69, LYT-70`, `Resolves https://…`: nothing else on the line. */
-const ISSUE = String.raw`(?:[\w./-]*#\d+|[A-Z][A-Z0-9]*-\d+|https?:\/\/\S+)`;
+/**
+ * `Closes #12`, `Fixes LYT-69, LYT-70`, `Resolves https://…`: nothing else on the line.
+ * URLs stop at a comma: if they could contain the separator, a long list of them
+ * would backtrack exponentially and freeze the page.
+ */
+const ISSUE = String.raw`(?:[\w./-]*#\d+|[A-Z][A-Z0-9]*-\d+|https?:\/\/[^\s,]+)`;
 const CLOSES_ONLY = new RegExp(
   String.raw`^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part of)\b:?\s+${ISSUE}(?:(?:\s*,\s*|\s+)(?:and\s+)?${ISSUE})*\.?$`,
   'i',

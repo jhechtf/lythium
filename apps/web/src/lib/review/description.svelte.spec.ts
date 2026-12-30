@@ -43,6 +43,14 @@ describe('readDescription', () => {
     expect(read(html)?.preview).toBe(preview);
   });
 
+  it('previews a long list of comma-joined URLs without hanging', () => {
+    // Few enough URLs that a backtracking pattern fails instead of never ending.
+    const line = `Fixes ${Array(26).fill('http://a').join(',')} x`;
+    const start = performance.now();
+    expect(read(`<p>${line}</p>`)?.preview).toBe(line);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('lists images, but not emoji', () => {
     const out = read(
       '<p><img class="emoji" src="https://github.githubassets.com/e.png"><a href="https://i.test/a.png"><img src="https://i.test/a.png"></a></p>',
