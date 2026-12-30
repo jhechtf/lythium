@@ -285,6 +285,30 @@ describe('ReviewNavigator in all files', () => {
     await settled();
   });
 
+  it('keeps a cursor picked again after Esc through a filter that shows its file', async () => {
+    const { navigator } = await workspace();
+    navigator.nextFile();
+    await settled();
+    navigator.back();
+    await settled();
+    await expect.poll(() => card('src/a.ts')?.open).toBe(false);
+    expect(navigator.back()).toBe(true);
+    await settled();
+    await expect.poll(() => navigator.focus).toBeNull();
+
+    navigator.nextFile();
+    await settled();
+    await expect.poll(() => navigator.focus?.path).toBe('src/a.ts');
+    await page.getByPlaceholder('Filter files...').fill('src');
+    await expect
+      .element(page.getByText('Showing 2 of 3 changed files.'))
+      .toBeVisible();
+    await settled();
+    expect(navigator.focus?.path).toBe('src/a.ts');
+    await expect.poll(() => cursor('file')).toHaveLength(1);
+    await expect.poll(() => cursor('file')[0]).toBe(card('src/a.ts'));
+  });
+
   it('never saves a Viewed mark or anything else while navigating', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { navigator, save } = await workspace();

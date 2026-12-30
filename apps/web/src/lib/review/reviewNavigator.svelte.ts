@@ -166,6 +166,11 @@ export class ReviewNavigator {
   /** Clears the cursor; the next view to reconcile starts fresh. */
   reset() {
     this.#version = undefined;
+    this.#clear();
+  }
+
+  /** Clears the cursor but keeps the view's version, so its cards stay current. */
+  #clear() {
     this.fileKey = null;
     this.lineIndex = null;
     this.#line = null;
@@ -253,7 +258,7 @@ export class ReviewNavigator {
       return true;
     }
     if (this.fileKey !== null) {
-      this.reset();
+      this.#clear();
       return true;
     }
     return false;
