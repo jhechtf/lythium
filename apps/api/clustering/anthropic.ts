@@ -102,8 +102,9 @@ export class AnthropicClusterer implements Clusterer {
       messages: [{ role: 'user', content: user }],
     });
     if (response.stop_reason === 'refusal') {
+      const details = response.stop_details;
       throw new ClusterRefusedError(
-        response.stop_details?.category ?? 'refused',
+        (details?.type === 'refusal' ? details.category : null) ?? 'refused',
       );
     }
     if (response.parsed_output == null) {
