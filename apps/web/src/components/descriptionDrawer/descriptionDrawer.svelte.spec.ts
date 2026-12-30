@@ -7,7 +7,7 @@ import DescriptionDrawer from './descriptionDrawer.svelte';
 async function open() {
   await page.viewport(1280, 800);
   const onclose = vi.fn();
-  await render(DescriptionDrawer, {
+  const { unmount } = await render(DescriptionDrawer, {
     open: true,
     title: 'PR #8 - Refactor auth',
     html: '<h2>Why</h2><p>Because <code>x</code>.</p>',
@@ -15,7 +15,7 @@ async function open() {
   });
   const dialog = page.getByRole('dialog', { name: 'PR description' });
   await expect.element(dialog).toBeVisible();
-  return { onclose, dialog: dialog.element() as HTMLDialogElement };
+  return { onclose, unmount, dialog: dialog.element() as HTMLDialogElement };
 }
 
 describe('DescriptionDrawer', () => {
@@ -52,6 +52,14 @@ describe('DescriptionDrawer', () => {
     const { dialog } = await open();
     await page.getByText(/^Because/).click();
     expect(dialog.open).toBe(true);
+  });
+
+  it('lets the page scroll again when removed while open', async () => {
+    const overflow = () => getComputedStyle(document.documentElement).overflowY;
+    const { unmount } = await open();
+    expect(overflow()).toBe('hidden');
+    await unmount();
+    expect(overflow()).not.toBe('hidden');
   });
 
   it('holds the page behind it still, at the same width', async () => {

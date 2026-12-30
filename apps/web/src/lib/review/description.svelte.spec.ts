@@ -71,6 +71,41 @@ describe('readDescription', () => {
     expect(out?.html).not.toContain('<hr>');
   });
 
+  it.each([
+    [
+      'a sentence that starts like it',
+      '<hr><p>Stack — managed by lythium now rejects invalid parents.</p><ul><li>Mine</li></ul>',
+    ],
+    [
+      'the same line without a rule above',
+      '<p>Stack — managed by lythium:</p><ul><li>Mine</li></ul>',
+    ],
+    [
+      'the same line without a list below',
+      '<hr><p>Stack — managed by lythium:</p><p>Mine</p>',
+    ],
+  ])('keeps %s', (_, html) => {
+    expect(read(html)?.html).toBe(html);
+  });
+
+  it('keeps a link it cannot parse', () => {
+    expect(read('<p><a href="http://[">a</a></p>')?.html).toContain(
+      'href="http://["',
+    );
+  });
+
+  it('reads links without URL.canParse', () => {
+    const canParse = URL.canParse;
+    Reflect.deleteProperty(URL, 'canParse');
+    try {
+      expect(read('<p><a href="/acme">a</a></p>')?.html).toContain(
+        'href="https://github.com/acme"',
+      );
+    } finally {
+      URL.canParse = canParse;
+    }
+  });
+
   it('opens links in a new tab, relative to GitHub', () => {
     const { html } = read(
       '<p><a href="/acme">a</a><a href="#note">b</a></p>',

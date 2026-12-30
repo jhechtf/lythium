@@ -18,8 +18,8 @@ const CLOSES_ONLY = new RegExp(
   String.raw`^(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part of)\b:?\s+${ISSUE}(?:(?:\s*,\s*|\s+)(?:and\s+)?${ISSUE})*\.?$`,
   'i',
 );
-/** How `ly submit` starts the stack list it adds (`buildStackSection` in the CLI). */
-const STACK_INTRO = /^Stack — managed by lythium/;
+/** The line `ly submit` puts between a rule and its stack list (`buildStackSection` in the CLI). */
+const STACK_INTRO = 'Stack — managed by lythium:';
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -42,8 +42,11 @@ export function readDescription(
     const href = link.getAttribute('href') ?? '';
     if (href.startsWith('#')) continue;
     // Relative links are relative to GitHub, not to this app.
-    if (URL.canParse(href, prUrl)) {
+    // `URL.canParse` would be shorter, but Safari only has it from 17.
+    try {
       link.setAttribute('href', new URL(href, prUrl).href);
+    } catch {
+      // Not a valid URL: leave it as it is.
     }
     // Following a link must not lose the reviewer's place.
     link.setAttribute('target', '_blank');
@@ -61,10 +64,11 @@ export function readDescription(
 /** The page has its own stack links, so the ones `ly submit` adds are noise. */
 function removeStackSection(body: HTMLElement) {
   for (const intro of body.querySelectorAll('p')) {
-    if (!STACK_INTRO.test(oneLine(intro.textContent))) continue;
+    if (oneLine(intro.textContent) !== STACK_INTRO) continue;
     const { previousElementSibling: rule, nextElementSibling: list } = intro;
-    if (rule?.tagName === 'HR') rule.remove();
-    if (list?.tagName === 'UL') list.remove();
+    if (rule?.tagName !== 'HR' || list?.tagName !== 'UL') continue;
+    rule.remove();
+    list.remove();
     intro.remove();
   }
 }

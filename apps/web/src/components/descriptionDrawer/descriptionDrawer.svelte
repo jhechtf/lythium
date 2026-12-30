@@ -27,16 +27,24 @@
 
   $effect(() => {
     if (!dialog) return;
-    if (open && !dialog.open) {
-      const root = document.documentElement;
-      // Read before the page is locked, which takes its scrollbar away.
-      root.style.setProperty(
-        '--drawer-scrollbar',
-        `${window.innerWidth - root.clientWidth}px`,
-      );
-      dialog.showModal();
-    }
+    if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
+  });
+
+  // The page behind must not scroll, or the reviewer would lose their place.
+  // Not done with `html:has(…)`, which Firefox only supports from 121.
+  $effect(() => {
+    if (!open) return;
+    const { style, clientWidth } = document.documentElement;
+    const { overflow, paddingRight } = style;
+    // Padding stands in for the scrollbar, so the diff keeps its width.
+    style.paddingRight = `${window.innerWidth - clientWidth}px`;
+    style.overflow = 'hidden';
+    // Also runs when the drawer is removed while open.
+    return () => {
+      style.overflow = overflow;
+      style.paddingRight = paddingRight;
+    };
   });
 </script>
 
@@ -87,15 +95,6 @@
 
 <style>
   @reference "#app.css";
-
-  /*
-   * The page behind must not scroll, or the reviewer would lose their place.
-   * Padding stands in for the scrollbar, so the diff keeps its width.
-   */
-  :global(html:has(.description-drawer[open])) {
-    overflow: hidden;
-    padding-right: var(--drawer-scrollbar, 0px);
-  }
 
   .description-drawer {
     width: min(680px, 100vw);
