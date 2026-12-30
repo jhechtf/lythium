@@ -264,14 +264,14 @@
     border-radius: 12px;
     background-color: light-dark(#ffffff, #1a1d24);
     /* Room above the card when jumping to it from the file tree. */
-    scroll-margin-top: 16px;
+    scroll-margin-top: calc(var(--sticky-offset, 0px) + 16px);
   }
 
   summary {
     display: block;
     cursor: pointer;
     position: sticky;
-    top: 0;
+    top: var(--sticky-offset, 0px);
     /* Above the rows, whose comment buttons and threads are positioned too. */
     z-index: 2;
 

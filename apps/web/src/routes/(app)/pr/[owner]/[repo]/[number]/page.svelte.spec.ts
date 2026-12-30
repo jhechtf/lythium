@@ -3,6 +3,7 @@ import type { ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import '../../../../../../app.css';
 import Page from './+page.svelte';
 
 const ref = (name: string) => ({ ref: name, sha: 'abc', label: name });
@@ -29,6 +30,18 @@ const stackItem = (number: number, filename: string): StackItem => ({
     ],
   },
 });
+
+/** A PR whose files are each much taller than the window. */
+const longItem = (number: number, paths: string[]): StackItem => {
+  const item = stackItem(number, paths[0]);
+  const patch = `@@ -0,0 +1,150 @@\n${'+const a = 1;\n'.repeat(150).trimEnd()}`;
+  item.diff.files = paths.map((filename) => ({
+    ...item.diff.files[0],
+    filename,
+    patch,
+  }));
+  return item;
+};
 
 type Progress = { headSha: string; viewedPaths: string[] } | null;
 
@@ -232,6 +245,33 @@ describe('review page', () => {
       await expect.element(row()).toHaveFocus();
     });
 
+    it('offers a Description button only once the row has scrolled away', async () => {
+      await page.viewport(1280, 800);
+      await render(
+        Page,
+        props(8, [longItem(8, ['a.ts', 'b.ts'])], null, { details }),
+      );
+      const button = () =>
+        page.getByRole('button', { name: 'Description', exact: true });
+      await expect.element(row()).toBeVisible();
+      await expect.element(button()).not.toBeInTheDocument();
+      // Too short to scroll until the diffs are there.
+      await expect
+        .poll(() => document.documentElement.scrollHeight)
+        .toBeGreaterThan(3000);
+
+      window.scrollTo(0, 1500);
+      await expect.element(button()).toBeVisible();
+      await button().click();
+      await expect.element(drawer()).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(button()).toHaveFocus();
+      expect(window.scrollY).toBe(1500);
+
+      window.scrollTo(0, 0);
+      await expect.element(button()).not.toBeInTheDocument();
+    });
+
     it('says so when there is none', async () => {
       await render(
         Page,
@@ -257,6 +297,78 @@ describe('review page', () => {
       .element(page.getByPlaceholder('Filter files...'))
       .toHaveValue('');
     expect(document.getElementById('file-parent.ts')).not.toBeNull();
+  });
+
+  describe('sticky headers', () => {
+    const paths = ['a.ts', 'b.ts', 'c.ts'];
+    const box = (selector: string) =>
+      (document.querySelector(selector) as HTMLElement).getBoundingClientRect();
+    const summary = (path: string) => `[id="file-${path}"] summary`;
+
+    beforeEach(async () => {
+      await page.viewport(1280, 800);
+      await render(
+        Page,
+        props(8, [longItem(8, paths)], { headSha: 'abc', viewedPaths: [] }),
+      );
+      await expect
+        .poll(() => document.getElementById('file-c.ts'))
+        .not.toBeNull();
+    });
+    afterEach(() => window.scrollTo(0, 0));
+
+    it('stacks the title row, review bar and file header without overlap', async () => {
+      window.scrollTo(0, 1200);
+      await expect.poll(() => box('.head').top).toBe(0);
+      expect(box('.toolbar').top).toBeCloseTo(box('.head').bottom, 0);
+      expect(box(summary('a.ts')).top).toBeCloseTo(box('.toolbar').bottom, 0);
+      await expect
+        .poll(() => document.querySelector('.toolbar')?.classList)
+        .toContain('stuck');
+    });
+
+    it('leaves no gap when the bars have fractional heights', async () => {
+      const head = document.querySelector('.head') as HTMLElement;
+      const bar = document.querySelector('.toolbar') as HTMLElement;
+      head.style.height = '120.4px';
+      bar.style.height = '69.4px';
+      window.scrollTo(0, 1200);
+      await expect
+        .poll(() => Math.abs(box('.toolbar').top - box('.head').bottom))
+        .toBeLessThan(0.1);
+      await expect
+        .poll(() => Math.abs(box(summary('a.ts')).top - box('.toolbar').bottom))
+        .toBeLessThan(0.1);
+    });
+
+    it('lands below the sticky bars when jumping to a file', async () => {
+      await page.getByRole('button', { name: 'b.ts', exact: true }).click();
+      await expect
+        .poll(() =>
+          Math.round(box(summary('b.ts')).top - box('.toolbar').bottom),
+        )
+        .toBeGreaterThanOrEqual(0);
+      expect(box(summary('b.ts')).top - box('.toolbar').bottom).toBeLessThan(
+        20,
+      );
+    });
+
+    it('stays at a file marked as viewed partway through it', async () => {
+      window.scrollTo(0, 1200);
+      await expect
+        .poll(() =>
+          Math.round(box(summary('a.ts')).top - box('.toolbar').bottom),
+        )
+        .toBe(0);
+      const before = box(summary('a.ts')).top;
+      await page.getByRole('checkbox', { name: 'Viewed: a.ts' }).click();
+      const card = document.getElementById('file-a.ts') as HTMLDetailsElement;
+      await expect.poll(() => card.open).toBe(false);
+      await new Promise((r) => setTimeout(r, 100));
+      // Scrolling snaps to whole pixels; the sticky position may not be one.
+      expect(Math.abs(box(summary('a.ts')).top - before)).toBeLessThan(1);
+      await expect.element(page.getByText('1 of 3 viewed')).toBeVisible();
+    });
   });
 
   describe('Viewed marks', () => {

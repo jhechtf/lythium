@@ -41,6 +41,8 @@
     comments?: ReviewComments;
     /** Esc with nothing left to close leaves this view; returns whether it did. */
     onback?: () => boolean;
+    /** Height of what already sticks to the top of the page (`--sticky-top`). */
+    stickyTop?: number;
   };
 </script>
 
@@ -64,6 +66,7 @@
     pruneFileTree,
   } from '#lib/review/fileTree.ts';
   import { getReviewNavigator } from '#lib/review/reviewNavigator.svelte.ts';
+  import { topEdge } from '#lib/topEdge.ts';
 
   let {
     files,
@@ -72,6 +75,7 @@
     contextFiles,
     comments,
     onback,
+    stickyTop = 0,
   }: ReviewWorkspaceProps = $props();
 
   // The file tree can fold away to give the diffs its width. It stays mounted
@@ -112,21 +116,56 @@
     toggled.get(file.filename) ??
     (!viewedPaths.has(file.filename) && file.changes <= LARGE_DIFF_LINES);
 
+  // The review bar sticks below the page's title row, and file headers below
+  // the bar. Both can wrap, so their heights are measured.
+  // The exact height: offsetHeight rounds, which leaves a hairline gap.
+  let barBox = $state<ResizeObserverSize[]>();
+  const barHeight = $derived(barBox?.[0]?.blockSize ?? 0);
+  let barStuck = $state(false);
+
+  /**
+   * Folding a file takes away the lines being read, which would leave the
+   * reviewer further down the page. Its header stays where it was instead.
+   */
+  async function keepInPlace(path: string, change: () => void) {
+    const header = document
+      .getElementById(anchor(path))
+      ?.querySelector('summary');
+    const before = header?.getBoundingClientRect().top;
+    change();
+    await tick();
+    if (!header?.isConnected || before === undefined) return;
+    window.scrollBy({
+      top: header.getBoundingClientRect().top - before,
+      behavior: 'instant',
+    });
+  }
+
+  const viewedCount = $derived(
+    files.filter((f) => viewedPaths.has(f.filename)).length,
+  );
+
   async function setViewed(path: string, next: boolean) {
     if (!viewed || saving.has(path)) return;
     const before = toggled.get(path);
     const mark = (on: boolean) =>
       on ? viewedPaths.add(path) : viewedPaths.delete(path);
     viewedError = '';
-    mark(next);
-    // Back to the default for its new mark: collapsed once viewed.
-    toggled.delete(path);
     saving.add(path);
+    void keepInPlace(path, () => {
+      mark(next);
+      // Back to the default for its new mark: collapsed once viewed.
+      toggled.delete(path);
+    });
     try {
       await viewed.save(path, next);
     } catch {
-      mark(!next);
-      if (before !== undefined && !toggled.has(path)) toggled.set(path, before);
+      void keepInPlace(path, () => {
+        mark(!next);
+        if (before !== undefined && !toggled.has(path)) {
+          toggled.set(path, before);
+        }
+      });
       viewedError = `Couldn’t save ${path} as ${next ? 'viewed' : 'not viewed'}. Try again.`;
     } finally {
       saving.delete(path);
@@ -234,7 +273,11 @@
     </div>
   </nav>
 
-  <section class="workspace" aria-labelledby="files-review">
+  <section
+    class="workspace"
+    aria-labelledby="files-review"
+    style:--review-bar="{barHeight}px"
+  >
     <header>
       <h2 id="files-review">Files Review</h2>
       <p class="summary" role="status">
@@ -259,7 +302,14 @@
       />
     {/if}
 
-    <div class="toolbar">
+    <!-- Figma "Sticky review bar" (node 186:3751). -->
+    <div
+      class={['toolbar', { stuck: barStuck }]}
+      bind:borderBoxSize={barBox}
+      {@attach topEdge(stickyTop + 1, ({ crossing }) => {
+        barStuck = crossing;
+      })}
+    >
       <label class="filter">
         <SearchIcon size={13} aria-hidden="true" />
         <span class="sr-only">Filter files</span>
@@ -282,6 +332,15 @@
           </label>
         {/each}
       </fieldset>
+
+      {#if viewed && files.length > 0}
+        <p class="viewed-count">
+          {viewedCount} of {files.length} viewed
+          <span class="track" aria-hidden="true">
+            <span style:width="{(viewedCount / files.length) * 100}%"></span>
+          </span>
+        </p>
+      {/if}
     </div>
 
     {#each visible as file (file.filename)}
@@ -342,8 +401,8 @@
   /* The tree stays in view, with its own scrollbar, while the diffs scroll. */
   .files-inner {
     position: sticky;
-    top: 0;
-    max-height: 100vh;
+    top: var(--sticky-top, 0px);
+    max-height: calc(100vh - var(--sticky-top, 0px));
     padding: 16px;
     overflow-y: auto;
   }
@@ -382,6 +441,9 @@
   }
 
   .workspace {
+    /* Where file headers stick, and how far below the top jumps must land. */
+    --sticky-offset: calc(var(--sticky-top, 0px) + var(--review-bar, 0px));
+
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
@@ -415,8 +477,47 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    gap: --spacing(2) --spacing(2.5);
+    position: sticky;
+    top: var(--sticky-top, 0px);
+    /* Above the cards and their sticky headers. */
+    z-index: 3;
+    /* As wide as the column, so nothing shows beside it while scrolling. */
+    margin: 0 -20px;
+    padding: --spacing(3) 20px;
+    border-bottom: 1px solid transparent;
+    background-color: light-dark(#f8fafc, #1a1d24);
+
+    &.stuck {
+      border-bottom-color: var(--border);
+      background-color: var(--color-thread-token);
+    }
+  }
+
+  .viewed-count {
+    display: flex;
+    align-items: center;
     gap: --spacing(2);
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: var(--font-weight-medium);
+    white-space: nowrap;
+  }
+
+  .track {
+    width: 80px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background-color: light-dark(var(--color-slate-200), #1c2333);
+
+    & span {
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background-color: var(--color-focus-token);
+    }
   }
 
   .layout {
@@ -473,6 +574,15 @@
   }
 
   @media (max-width: 768px) {
+    /* It wraps to several rows here, too much of a small screen to keep. */
+    .workspace {
+      --sticky-offset: var(--sticky-top, 0px);
+    }
+
+    .toolbar {
+      position: static;
+    }
+
     .files {
       display: none;
     }
