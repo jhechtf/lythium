@@ -9,6 +9,21 @@ const metaK = '{Meta>}k{/Meta}';
 const ctrlK = '{Control>}k{/Control}';
 
 const dialog = () => document.querySelector('dialog') as HTMLDialogElement;
+const parentShow = () =>
+  document.querySelector('[data-testid="palette-show"]')?.textContent;
+
+/** Sends Ctrl+K and reports whether anything prevented its default. */
+function ctrlKPrevented() {
+  const event = new KeyboardEvent('keydown', {
+    key: 'k',
+    code: 'KeyK',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(event);
+  return event.defaultPrevented;
+}
 
 describe('Command', () => {
   beforeAll(() => {
@@ -48,6 +63,47 @@ describe('Command', () => {
     await expect.poll(() => dialog().open).toBe(true);
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => dialog().open).toBe(false);
+    await userEvent.keyboard(ctrlK);
+    await expect.poll(() => dialog().open).toBe(true);
+  });
+
+  it('writes a native Esc close back to its owner', async () => {
+    render(Command, { platform: 'windows' });
+    await userEvent.keyboard(ctrlK);
+    await expect.poll(() => dialog().open).toBe(true);
+    expect(parentShow()).toBe('true');
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => dialog().open).toBe(false);
+    expect(parentShow()).toBe('false');
+  });
+
+  it('opens and closes when its owner says so', async () => {
+    const { rerender } = await render(Command, { platform: 'windows' });
+    expect(dialog().open).toBe(false);
+    await rerender({ show: true });
+    await expect.poll(() => dialog().open).toBe(true);
+    await expect
+      .element(page.getByRole('combobox', { name: 'Search' }))
+      .toHaveFocus();
+    await rerender({ show: false });
+    await expect.poll(() => dialog().open).toBe(false);
+    expect(parentShow()).toBe('false');
+  });
+
+  it('handles the shortcut only while mounted', async () => {
+    const { rerender } = await render(Command, { platform: 'windows' });
+    expect(ctrlKPrevented()).toBe(true);
+    await expect.poll(() => dialog().open).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => dialog().open).toBe(false);
+
+    await rerender({ mounted: false });
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(ctrlKPrevented()).toBe(false);
+    expect(document.querySelector('dialog')).toBeNull();
+    expect(parentShow()).toBe('false');
+
+    await rerender({ mounted: true });
     await userEvent.keyboard(ctrlK);
     await expect.poll(() => dialog().open).toBe(true);
   });

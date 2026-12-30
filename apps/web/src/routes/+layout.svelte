@@ -5,7 +5,6 @@ import ToastPortal from '#components/toast/toastPortal.svelte';
 import faviconDark from '#lib/assets/logos/lythium-icon-dark.svg';
 import faviconLight from '#lib/assets/logos/lythium-icon-light.svg';
 import { appHotkeys, hotkeyDefaults } from '#lib/hotkeys/appHotkeys.ts';
-import Command from '../components/command/command.svelte';
 
 let { children, data } = $props();
 </script>
@@ -16,7 +15,6 @@ let { children, data } = $props();
 </svelte:head>
 
 <HotkeysProvider {appHotkeys} defaultOptions={hotkeyDefaults(data.hotkeyPlatform)}>
-	<Command />
 	<ToastPortal />
 
 	{@render children?.()}

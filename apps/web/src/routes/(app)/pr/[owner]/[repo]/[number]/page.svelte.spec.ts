@@ -283,6 +283,39 @@ describe('review page', () => {
     });
   });
 
+  it('opens the command palette on its shortcut, and stops handling it once left', async () => {
+    const palette = () =>
+      document.querySelector(
+        'dialog[aria-label="Command palette"]',
+      ) as HTMLDialogElement | null;
+    // Whether anything prevented a Ctrl+K keydown's default.
+    const ctrlKPrevented = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'k',
+        code: 'KeyK',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const { unmount } = await render(Page, props(8, stack));
+    expect(palette()?.open).toBe(false);
+    await userEvent.keyboard('{Control>}k{/Control}');
+    await expect.poll(() => palette()?.open).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => palette()?.open).toBe(false);
+    expect(ctrlKPrevented()).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => palette()?.open).toBe(false);
+
+    await unmount();
+    expect(palette()).toBeNull();
+    expect(ctrlKPrevented()).toBe(false);
+    expect(palette()).toBeNull();
+  });
+
   it('leaves out the stack for a standalone PR', async () => {
     await render(Page, props(7, [stack[0]]));
     await expect.element(page.getByRole('heading', { level: 1 })).toBeVisible();
