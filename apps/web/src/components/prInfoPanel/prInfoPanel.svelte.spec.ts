@@ -11,6 +11,7 @@ const details: PRDetailsResponse = {
   number: 8,
   title: 'Refactor auth',
   body: null,
+  body_html: null,
   html_url: 'https://github.com/acme/web/pull/8',
   state: 'open',
   author: 'octocat',

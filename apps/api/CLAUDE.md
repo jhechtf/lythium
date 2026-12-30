@@ -25,7 +25,7 @@ Endpoints:
 
 ```
 GET /repos/:source/:owner/:repo/pr/:pr_number/diff
-GET /repos/:source/:owner/:repo/pr/:pr_number        # PR details + merge status (pr-details.ts)
+GET /repos/:source/:owner/:repo/pr/:pr_number        # PR details (with GitHub's rendered `body_html`) + merge status (pr-details.ts)
 GET /repos/:source/:owner/:repo/pr/:pr_number/checks # CI state, counts and per-check detail (checks.ts)
 POST /repos/:source/:owner/:repo/pr/:pr_number/reviews # submit a review (pr-review.ts)
 GET    /repos/:source/:owner/:repo/pr/:pr_number/review-comments              # threads by file/line (pr-comments.ts)

@@ -7,6 +7,7 @@ import {
 } from './checks.ts';
 import {
   type FetchResult,
+  GITHUB_FULL_MEDIA_TYPE,
   githubFetch,
   githubFetchAll,
   upstreamError,
@@ -224,7 +225,12 @@ export const app = new Hono()
     if ('error' in params) return params.error;
     const { owner, pr_number, base } = params;
 
-    const prResult = await githubFetch(`${base}/pulls/${pr_number}`, token);
+    const prResult = await githubFetch(
+      `${base}/pulls/${pr_number}`,
+      token,
+      undefined,
+      GITHUB_FULL_MEDIA_TYPE,
+    );
     if (!prResult.ok) return upstreamError(c, prResult, pr_number);
     const pr = prResult.data as GithubPRFull;
 
