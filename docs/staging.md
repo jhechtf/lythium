@@ -57,7 +57,7 @@ pnpm exec wrangler secret put <NAME> --env staging
 | --- | --- |
 | `lythium-web-staging` | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` |
 | `lythium-github-app-staging` | `GITHUB_APP_ID`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_PRIVATE_KEY` (PKCS#8 PEM contents, see `apps/github-app/wrangler.jsonc`) |
-| `lythium-api-staging` | None |
+| `lythium-api-staging` | `ANTHROPIC_API_KEY` (AI clustering; without it, grouping falls back to directories) |
 
 ## Deploying by hand
 
