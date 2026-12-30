@@ -18,8 +18,10 @@ jobs:
   review:
     name: Claude review (consistency / performance / security)
     # Skip drafts. Fork PRs don't receive secrets, so they can't be reviewed.
+    # Skip Dependabot PRs: the action rejects bot actors not in allowed_bots.
     if: >
       github.event.pull_request.draft == false &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
