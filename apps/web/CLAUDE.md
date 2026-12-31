@@ -65,7 +65,7 @@ Import components via the `#components/*` subpath import (e.g. `#components/toas
 
 Shared reactive singletons follow a "module-level rune container" pattern — e.g. `command/command.svelte.ts` exports a `CommandRegistry` backed by `SvelteMap` + `$derived`; `toast/toastState.svelte.ts` exports a `SvelteSet` of toasts with a `registerToast` that returns a disposer. New global UI state should follow the same shape.
 
-The root `+layout.svelte` mounts `<Command>` (command palette) and `<ToastPortal>`; `(app)/+layout.svelte` adds `<Rail>` and `<AppHeader>` around signed-in pages.
+The root `+layout.svelte` mounts `<ToastPortal>`; `(app)/+layout.svelte` adds `<Rail>` and `<AppHeader>` around signed-in pages. `<Command>` (command palette) is mounted only by the review page, `(app)/pr/[owner]/[repo]/[number]/+page.svelte`, so its shortcut does nothing elsewhere.
 
 Keyboard shortcuts use TanStack Hotkeys (`@tanstack/svelte-hotkeys`); don't add `keydown` listeners for them. Declare each one in `src/lib/hotkeys/appHotkeys.ts` (use `Mod` for ⌘/Ctrl), then call `createHotkey(appHotkeys['<id>'], callback)` in the component that owns the action, or `createHotkeyAttachment` for one that only applies inside an element. Show labels with `getFormatForDisplay()`, never hard-coded key names. The root layout provides the catalog and the visitor's platform, which `+layout.server.ts` reads from the user agent. `appHotkeys.spec.ts` fails if two shortcuts conflict.
 
