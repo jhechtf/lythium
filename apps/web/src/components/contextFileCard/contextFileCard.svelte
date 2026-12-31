@@ -116,7 +116,7 @@
     border: 1px dashed var(--color-card-border-token);
     border-radius: var(--radius-md);
     background-color: var(--color-card-token);
-    scroll-margin-top: --spacing(4);
+    scroll-margin-top: calc(var(--sticky-top, 0px) + --spacing(4));
 
     &:focus {
       outline: none;

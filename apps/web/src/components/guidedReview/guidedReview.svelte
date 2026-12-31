@@ -26,6 +26,8 @@
      * dismissing lasts until the page reloads.
      */
     dismissScope?: string;
+    /** See ReviewWorkspace. */
+    stickyTop?: number;
   };
 
   const UNASSIGNED = 'unassigned';
@@ -77,6 +79,7 @@
     grouping,
     author = null,
     dismissScope,
+    stickyTop,
   }: GuidedReviewProps = $props();
 
   /** The grouping panels replace the review until closed. */
@@ -517,6 +520,7 @@
       {viewedNotice}
       {contextFiles}
       onback={backToGroups}
+      {stickyTop}
       comments={{
         threads: threadsByPath,
         oncomment: canWrite ? (req) => review.addComment(req) : undefined,
@@ -622,11 +626,11 @@
 
   .sidebar-inner {
     position: sticky;
-    top: 0;
+    top: var(--sticky-top, 0px);
     display: flex;
     flex-direction: column;
     gap: --spacing(3);
-    max-height: 100vh;
+    max-height: calc(100vh - var(--sticky-top, 0px));
     padding: --spacing(6) --spacing(4);
     overflow-y: auto;
   }
@@ -684,7 +688,7 @@
     min-width: 0;
     padding: --spacing(8);
     background-color: var(--color-canvas-token);
-    scroll-margin-top: 0;
+    scroll-margin-top: var(--sticky-top, 0px);
   }
 
   .heading {

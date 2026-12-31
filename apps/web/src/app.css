@@ -161,6 +161,10 @@ body {
 [data-review-cursor="line"] {
   outline: 2px solid var(--color-focus-token);
   outline-offset: -2px;
-  /* Clear of the card's sticky header when scrolled to. */
-  scroll-margin-block: --spacing(12);
+  /* Clear of the card's sticky header, and what sticks above it, when scrolled to. */
+  scroll-margin-block: calc(
+      var(--sticky-offset, var(--sticky-top, 0px)) +
+      --spacing(12)
+    )
+    --spacing(12);
 }

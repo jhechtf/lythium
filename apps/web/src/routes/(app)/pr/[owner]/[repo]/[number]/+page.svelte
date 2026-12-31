@@ -25,6 +25,7 @@
     setReviewNavigator,
   } from '#lib/review/reviewNavigator.svelte.ts';
   import { prHref } from '#lib/review/stackNav.ts';
+  import { topEdge } from '#lib/topEdge.ts';
 
   let { data } = $props();
 
@@ -175,6 +176,12 @@
     };
   });
 
+  // The title row stays at the top; everything else that sticks goes below it.
+  // The exact height: offsetHeight rounds, which leaves a hairline gap.
+  let headBox = $state<ResizeObserverSize[]>();
+  const headHeight = $derived(headBox?.[0]?.blockSize ?? 0);
+  let previewPast = $state(false);
+
   // Not every browser focuses a clicked button, so remember what to go back to.
   let descriptionOpener: HTMLElement | null = null;
   function openDescription(event: MouseEvent & { currentTarget: HTMLElement }) {
@@ -201,33 +208,46 @@
   </title>
 </svelte:head>
 
-<div class="page">
-  <!-- Figma "top-bar" (node 21:460). -->
-  <header class="top-bar">
-    <h1>{heading}</h1>
-    <p class="stats">
-      {files.length}
-      {files.length === 1 ? 'file' : 'files'}
-      changed
-      <DiffStats {...totals} />
-    </p>
-    {#if item}
-      <a href={item.pr.html_url} target="_blank" rel="noreferrer">
-        View on GitHub
-      </a>
-    {/if}
-    <div class="actions">
-      {#if groupProgress}
-        <ProgressIndicator {...groupProgress} />
+<div class="page" style:--sticky-top="{headHeight}px">
+  <div class="head" bind:borderBoxSize={headBox}>
+    <!-- Figma "top-bar" (node 21:460). -->
+    <header class="top-bar">
+      <h1>{heading}</h1>
+      {#if description && previewPast}
+        <!-- Figma "Open description" (node 186:4118). -->
+        <button
+          type="button"
+          class="custom open-description"
+          aria-haspopup="dialog"
+          onclick={openDescription}
+        >
+          Description
+        </button>
       {/if}
-      <FinishReview
-        {pendingCount}
-        onsubmit={(req) => review.finish(req)}
-      />
-    </div>
-  </header>
+      <p class="stats">
+        {files.length}
+        {files.length === 1 ? 'file' : 'files'}
+        changed
+        <DiffStats {...totals} />
+      </p>
+      {#if item}
+        <a href={item.pr.html_url} target="_blank" rel="noreferrer">
+          View on GitHub
+        </a>
+      {/if}
+      <div class="actions">
+        {#if groupProgress}
+          <ProgressIndicator {...groupProgress} />
+        {/if}
+        <FinishReview
+          {pendingCount}
+          onsubmit={(req) => review.finish(req)}
+        />
+      </div>
+    </header>
 
-  <ShortcutHints {hints} focus={navigator.focus} />
+    <ShortcutHints {hints} focus={navigator.focus} />
+  </div>
   <ShortcutHelp bind:open={helpOpen} {shortcuts} />
   <ReviewHotkeys
     {navigator}
@@ -282,11 +302,17 @@
     </nav>
   {/if}
 
-  <DescriptionPreview
-    {description}
-    state={descriptionState}
-    onopen={openDescription}
-  />
+  <div
+    {@attach topEdge(headHeight, ({ past }) => {
+      previewPast = past;
+    })}
+  >
+    <DescriptionPreview
+      {description}
+      state={descriptionState}
+      onopen={openDescription}
+    />
+  </div>
   {#if description}
     <DescriptionDrawer
       bind:open={descriptionOpen}
@@ -307,6 +333,7 @@
         {contextFiles}
         {grouping}
         {author}
+        stickyTop={headHeight}
         dismissScope="{data.owner}/{data.repo}#{data.number}"
       />
       <PrInfoPanel
@@ -339,6 +366,33 @@
     display: flex;
     flex: 1 1 0;
     min-width: 0;
+  }
+
+  .head {
+    position: sticky;
+    top: 0;
+    /* Above the review bar and file headers, which stick below it. */
+    z-index: 10;
+  }
+
+  .open-description {
+    padding: --spacing(1.5) --spacing(3);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-md);
+    background-color: var(--color-canvas-token);
+    font-size: 13px;
+    font-weight: var(--font-weight-semibold);
+    line-height: normal;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--color-selected-token);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: 2px;
+    }
   }
 
   .top-bar {

@@ -207,7 +207,7 @@
     border: 1px solid var(--color-card-border-token);
     border-radius: var(--radius-xl);
     background-color: var(--color-card-token);
-    scroll-margin-top: --spacing(4);
+    scroll-margin-top: calc(var(--sticky-top, 0px) + --spacing(4));
   }
 
   summary {
