@@ -1,7 +1,7 @@
-import type { StackItem } from '@lythium/api/types';
+import type { PRDetailsResponse, StackItem } from '@lythium/api/types';
 import type { ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import Page from './+page.svelte';
 
@@ -36,7 +36,10 @@ const props = (
   number: number,
   stack: StackItem[],
   progress: Progress = null,
-  extra: { submittedStack?: number[] | null } = {},
+  extra: {
+    submittedStack?: number[] | null;
+    details?: PRDetailsResponse | null;
+  } = {},
 ) =>
   ({
     data: {
@@ -46,7 +49,7 @@ const props = (
       stack,
       submittedStack: extra.submittedStack ?? null,
       viewer: null,
-      details: Promise.resolve(null),
+      details: Promise.resolve(extra.details ?? null),
       checks: Promise.resolve(null),
       progress,
     },
@@ -191,6 +194,53 @@ describe('review page', () => {
     expect(
       document.querySelector('[aria-labelledby="invite-title"]'),
     ).toBeNull();
+  });
+
+  describe('PR description', () => {
+    const details: PRDetailsResponse = {
+      number: 8,
+      title: 'Change 8',
+      body: null,
+      state: 'open',
+      author: 'octocat',
+      head: ref('feat/8'),
+      base: ref('main'),
+      labels: [],
+      reviewers: [],
+      stats: { files_changed: 1, additions: 12, deletions: 4 },
+      latest_commit: null,
+      parent_pr: null,
+      merge: { mergeable: true, blocked_by: [] },
+      body_html: '<h2>Summary</h2><p>Moves the check into one place.</p>',
+      html_url: 'https://github.com/acme/web/pull/8',
+    };
+    const row = () => page.getByRole('button', { name: /Read more/ });
+    const drawer = () => page.getByRole('dialog', { name: 'PR description' });
+
+    it('opens the full description from the preview row and gives focus back', async () => {
+      await render(Page, props(8, stack, null, { details }));
+      await expect
+        .element(row().getByText('Moves the check into one place.'))
+        .toBeVisible();
+      (row().element() as HTMLElement).focus();
+      await userEvent.keyboard('{Enter}');
+      await expect.element(drawer()).toBeVisible();
+      await expect
+        .element(drawer().getByRole('heading', { name: 'Summary' }))
+        .toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(row()).toHaveFocus();
+    });
+
+    it('says so when there is none', async () => {
+      await render(
+        Page,
+        props(8, stack, null, { details: { ...details, body_html: null } }),
+      );
+      await expect
+        .element(page.getByText('No description provided.'))
+        .toBeVisible();
+    });
   });
 
   it('leaves out the stack for a standalone PR', async () => {

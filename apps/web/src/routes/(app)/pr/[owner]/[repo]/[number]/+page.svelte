@@ -1,6 +1,8 @@
 <script lang="ts">
   import { getFormatForDisplay } from '@tanstack/svelte-hotkeys';
   import { untrack } from 'svelte';
+  import DescriptionDrawer from '#components/descriptionDrawer/descriptionDrawer.svelte';
+  import DescriptionPreview from '#components/descriptionPreview/descriptionPreview.svelte';
   import DiffStats from '#components/diffStats/diffStats.svelte';
   import FinishReview from '#components/finishReview/finishReview.svelte';
   import GuidedReview from '#components/guidedReview/guidedReview.svelte';
@@ -13,6 +15,7 @@
   } from '#components/shortcutHints/shortcutHints.svelte';
   import { type AppHotkeyId, appHotkeys } from '#lib/hotkeys/appHotkeys.ts';
   import { contextBase, createContextApi } from '#lib/review/contextApi.ts';
+  import { type Description, readDescription } from '#lib/review/description.ts';
   import { diffTotals } from '#lib/review/fileTree.ts';
   import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
   import { createGuidedApi, guidedBase } from '#lib/review/guidedApi.ts';
@@ -75,6 +78,9 @@
   // The stack runs bottom to top and ends at the requested PR.
   const item = $derived(
     data.stack.find(({ pr }) => pr.number === data.number),
+  );
+  const heading = $derived(
+    `PR #${data.number}${item ? ` - ${item.pr.title}` : ''}`,
   );
   const files = $derived(item?.diff.files ?? []);
   const totals = $derived(diffTotals(files));
@@ -148,17 +154,33 @@
   });
   // For the read-only "no walkthrough" note; it waits for the details.
   let author = $state<string | null>(null);
+  let description = $state.raw<Description | null>(null);
+  let descriptionState = $state<'loading' | 'ready' | 'failed'>('loading');
+  let descriptionOpen = $state(false);
   $effect(() => {
     const details = data.details;
     author = null;
+    description = null;
+    descriptionState = 'loading';
+    descriptionOpen = false;
     let current = true;
     details.then((d) => {
-      if (current) author = d?.author ?? null;
+      if (!current) return;
+      author = d?.author ?? null;
+      description = d && readDescription(d.body_html, d.html_url);
+      descriptionState = d ? 'ready' : 'failed';
     });
     return () => {
       current = false;
     };
   });
+
+  // Not every browser focuses a clicked button, so remember what to go back to.
+  let descriptionOpener: HTMLElement | null = null;
+  function openDescription(event: MouseEvent & { currentTarget: HTMLElement }) {
+    descriptionOpener = event.currentTarget;
+    descriptionOpen = true;
+  }
 
   // Where this PR sits in the stack `ly submit` linked, bottom to top.
   const submitted = $derived(data.submittedStack ?? null);
@@ -182,7 +204,7 @@
 <div class="page">
   <!-- Figma "top-bar" (node 21:460). -->
   <header class="top-bar">
-    <h1>PR #{data.number}{item ? ` - ${item.pr.title}` : ''}</h1>
+    <h1>{heading}</h1>
     <p class="stats">
       {files.length}
       {files.length === 1 ? 'file' : 'files'}
@@ -258,6 +280,20 @@
         {/each}
       </ol>
     </nav>
+  {/if}
+
+  <DescriptionPreview
+    {description}
+    state={descriptionState}
+    onopen={openDescription}
+  />
+  {#if description}
+    <DescriptionDrawer
+      bind:open={descriptionOpen}
+      title={heading}
+      html={description.html}
+      onclose={() => descriptionOpener?.focus({ preventScroll: true })}
+    />
   {/if}
 
   <!-- Filter, selection and open files belong to one PR; start fresh on another. -->
