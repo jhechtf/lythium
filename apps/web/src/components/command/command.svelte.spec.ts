@@ -1,9 +1,13 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import Command from './command.fixture.svelte';
-import { registerCommand } from './command.svelte.js';
+import {
+  commands,
+  registerCommand,
+  type UnregisterCommand,
+} from './command.svelte.js';
 
 const metaK = '{Meta>}k{/Meta}';
 const ctrlK = '{Control>}k{/Control}';
@@ -26,13 +30,26 @@ function ctrlKPrevented() {
 }
 
 describe('Command', () => {
+  let unregister: UnregisterCommand[] = [];
+
   beforeAll(() => {
-    registerCommand({
-      command: 'test.described',
-      title: 'Described command',
-      description: 'Does a described thing',
-      handler: () => {},
-    });
+    unregister = [
+      registerCommand({
+        command: 'test.described',
+        title: 'Described command',
+        description: 'Does a described thing',
+        handler: () => {},
+      }),
+      registerCommand({
+        command: 'test.plain',
+        title: 'Plain command',
+        handler: () => {},
+      }),
+    ];
+  });
+
+  afterAll(() => {
+    for (const dispose of unregister) dispose();
   });
 
   it.each([
@@ -130,12 +147,45 @@ describe('Command', () => {
     await expect
       .element(option)
       .toHaveTextContent('Described command Does a described thing');
-    const plain = page.getByRole('option', { name: /Lookup File/ });
+    const plain = page.getByRole('option', { name: /Plain command/ });
     await expect.element(plain).toBeInTheDocument();
-    expect(plain.element().textContent?.trim()).toBe('Lookup File');
+    expect(plain.element().textContent?.trim()).toBe('Plain command');
     expect(
       plain.element().querySelector('.command-palette__description'),
     ).toBeNull();
+  });
+
+  it('drops a scoped command when its owner unmounts', async () => {
+    const handler = vi.fn();
+    const scoped = {
+      command: 'test.scoped',
+      title: 'Scoped command',
+      handler,
+    };
+    const { rerender } = await render(Command, {
+      platform: 'windows',
+      show: true,
+      scoped,
+      scopedGroup: 'test.scope',
+    });
+    const option = page.getByRole('option', { name: /Scoped command/ });
+    await expect.element(option).toBeInTheDocument();
+    expect(commands.groupsOf('test.scoped')).toEqual(['test.scope']);
+    await expect(commands.execute('test.scoped')).resolves.toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    await rerender({ scopeMounted: false });
+    await expect.element(option).not.toBeInTheDocument();
+    expect(commands.has('test.scoped')).toBe(false);
+    expect(commands.groups.has('test.scope')).toBe(false);
+    await expect(commands.execute('test.scoped')).resolves.toBe(false);
+    expect(handler).toHaveBeenCalledTimes(1);
+    await expect
+      .element(page.getByRole('option', { name: /Plain command/ }))
+      .toBeInTheDocument();
+
+    await rerender({ scopeMounted: true });
+    await expect.element(option).toBeInTheDocument();
   });
 
   it('labels the shortcut with ⌘ on Apple platforms', async () => {
