@@ -9,7 +9,6 @@ import {
   type FetchResult,
   GITHUB_FULL_MEDIA_TYPE,
   githubFetch,
-  githubFetchAll,
   upstreamError,
 } from './github.ts';
 import { inboxRoutes } from './inbox.ts';
@@ -17,10 +16,9 @@ import { reviewCommentRoutes } from './pr-comments.ts';
 import { contextRoutes } from './pr-context.ts';
 import {
   buildPRDetails,
-  type GithubCheckRun,
+  fetchMergeInputs,
   type GithubCommit,
   type GithubPRFull,
-  type GithubReview,
 } from './pr-details.ts';
 import { mergeRoutes } from './pr-merge.ts';
 import { submitReviewRoutes } from './pr-review.ts';
@@ -28,7 +26,9 @@ import { reviewGenerateRoutes } from './review-generate.ts';
 import { reviewGroupRoutes } from './review-groups.ts';
 import { reviewProgressRoutes } from './review-progress.ts';
 import { bearerToken, repoParams, unsupportedSource } from './route-params.ts';
-import { parentForDetails, resolveParent } from './stack-parent.ts';
+import { parentForDetails } from './stack-parent.ts';
+import { stackSummaryRoutes } from './stack-summary.ts';
+import { type GithubPR, walkParents } from './stack-walk.ts';
 import type {
   DiffFile,
   PRChecksResponse,
@@ -37,14 +37,6 @@ import type {
   StackItem,
   StackPR,
 } from './types.ts';
-
-interface GithubPR {
-  number: number;
-  title: string;
-  html_url: string;
-  head: { ref: string; sha: string; label: string };
-  base: { ref: string; sha: string; label: string };
-}
 
 interface GithubFile {
   filename: string;
@@ -62,8 +54,6 @@ interface GithubCompare {
   total_commits: number;
   files?: GithubFile[];
 }
-
-const MAX_STACK_DEPTH = 20;
 
 function shapePR(pr: GithubPR): StackPR {
   return {
@@ -150,27 +140,11 @@ export const app = new Hono()
     const startResult = await githubFetch(`${base}/pulls/${pr_number}`, token);
     if (!startResult.ok) return upstreamError(c, startResult, pr_number);
 
-    // Walk UP the stack: follow base.ref to find parent PRs
-    const prs: GithubPR[] = [startResult.data as GithubPR];
-    let current = startResult.data as GithubPR;
-
-    for (let i = 0; i < MAX_STACK_DEPTH - 1; i++) {
-      const parentBranch = current.base.ref;
-      const searchResult = await githubFetch(
-        `${base}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(parentBranch)}&state=open`,
-        token,
-      );
-      if (
-        !searchResult.ok ||
-        !Array.isArray(searchResult.data) ||
-        searchResult.data.length === 0
-      ) {
-        break; // no parent PR found — we're at the bottom of the stack
-      }
-      const parentPR = (searchResult.data as GithubPR[])[0];
-      prs.unshift(parentPR); // prepend so array stays bottom-to-top
-      current = parentPR;
-    }
+    // Walk UP the stack. A failed lookup reads as the bottom of the stack: the
+    // diffs found so far are still worth showing.
+    const start = startResult.data as GithubPR;
+    const { parents } = await walkParents(start, token, base, owner);
+    const prs = [...parents, start]; // bottom-to-top
 
     // Fetch diff for each PR in the stack
     const stack: StackItem[] = [];
@@ -234,50 +208,26 @@ export const app = new Hono()
     if (!prResult.ok) return upstreamError(c, prResult, pr_number);
     const pr = prResult.data as GithubPRFull;
 
-    // Optional lookups must never fail the request, even on network errors.
-    const optional = <T>(p: Promise<T>) => p.catch(() => null);
+    const [inputs, commitResult] = await Promise.all([
+      fetchMergeInputs(pr, token, base, owner),
+      // `commits` is capped at 250; page size 1 on the last page = newest.
+      githubFetch(
+        `${base}/pulls/${pr_number}/commits?per_page=1&page=${Math.min(Math.max(pr.commits ?? 1, 1), 250)}`,
+        token,
+      ),
+    ]);
 
-    const [reviewsResult, commitResult, checksResult, parentResult] =
-      await Promise.all([
-        githubFetchAll<GithubReview>(
-          `${base}/pulls/${pr_number}/reviews`,
-          token,
-          (d) => (Array.isArray(d) ? d : []),
-        ),
-        // `commits` is capped at 250; page size 1 on the last page = newest.
-        githubFetch(
-          `${base}/pulls/${pr_number}/commits?per_page=1&page=${Math.min(Math.max(pr.commits ?? 1, 1), 250)}`,
-          token,
-        ),
-        optional(
-          githubFetchAll<GithubCheckRun>(
-            `${base}/commits/${pr.head.sha}/check-runs`,
-            token,
-            (d) => (d as { check_runs?: GithubCheckRun[] }).check_runs ?? [],
-          ),
-        ),
-        // Same parent source as the merge route; a failed lookup degrades
-        // to "no parent" here (`parentForDetails`), never there.
-        pr.state === 'open'
-          ? optional(resolveParent(pr, token, base, owner))
-          : null,
-      ]);
-
-    if (!reviewsResult.ok)
-      return upstreamError(c, reviewsResult.result, pr_number);
+    if (!inputs.ok) return upstreamError(c, inputs.result, pr_number);
     if (!commitResult.ok) return upstreamError(c, commitResult, pr_number);
 
-    // Checks and parent lookup degrade gracefully: a token without checks
-    // access shouldn't make the whole PR unreadable.
-    const checks = checksResult?.ok ? checksResult.items : null;
-    const { parentPr, parentBlocker } = parentForDetails(parentResult);
+    const { parentPr, parentBlocker } = parentForDetails(inputs.parent);
 
     return c.json<PRDetailsResponse>(
       buildPRDetails({
         pr,
-        reviews: reviewsResult.items,
+        reviews: inputs.reviews,
         latestCommit: (commitResult.data as GithubCommit[])[0],
-        checks,
+        checks: inputs.checks,
         parentPr,
         parentBlocker,
       }),
@@ -334,6 +284,7 @@ export const app = new Hono()
     );
   })
   .route('/', inboxRoutes)
+  .route('/repos/:source/:owner/:repo/pr/:pr_number', stackSummaryRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', submitReviewRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', reviewCommentRoutes)
   .route('/repos/:source/:owner/:repo/pr/:pr_number', mergeRoutes)
