@@ -1,6 +1,6 @@
 import type { DiffFile, ReviewThread } from '@lythium/api/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import { parsePatch } from '#lib/review/patch.ts';
@@ -224,5 +224,69 @@ describe('GroupFileCard', () => {
     await render(GroupFileCard, { entry });
     await expect.element(page.getByText('TWO')).toBeVisible();
     expect(document.querySelector('.add')).toBeNull();
+  });
+});
+
+describe('GroupFileCard Viewed checkbox', () => {
+  const big = { ...file, changes: LARGE_DIFF_LINES + 1 };
+  const details = () => document.querySelector('details') as HTMLDetailsElement;
+
+  it('has no checkbox without a handler', async () => {
+    await render(GroupFileCard, { entry });
+    await expect.element(page.getByText('TWO')).toBeVisible();
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
+  it('names the range, so repeated files are told apart', async () => {
+    await render(GroupFileCard, {
+      entry: { ...entry, startLine: 1, endLine: 3 },
+      onviewedchange: vi.fn(),
+    });
+    await expect
+      .element(
+        page.getByRole('checkbox', { name: 'Viewed: src/a.ts lines 1–3' }),
+      )
+      .not.toBeChecked();
+  });
+
+  it('folds when ticked from the keyboard and opens when cleared, a large diff too', async () => {
+    const onviewedchange = vi.fn((viewed: boolean) => {
+      void screen.rerender({ viewed });
+    });
+    const screen = await render(GroupFileCard, {
+      entry: { ...entry, file: big },
+      onviewedchange,
+    });
+    const box = page.getByRole('checkbox', { name: 'Viewed: src/a.ts' });
+    // Large diffs start folded; open it by hand first.
+    expect(details().open).toBe(false);
+    details().open = true;
+    await expect.element(page.getByText('TWO')).toBeVisible();
+
+    (box.element() as HTMLInputElement).focus();
+    await userEvent.keyboard(' ');
+    expect(onviewedchange).toHaveBeenLastCalledWith(true);
+    await expect.element(box).toBeChecked();
+    await expect.poll(() => details().open).toBe(false);
+
+    await userEvent.keyboard(' ');
+    expect(onviewedchange).toHaveBeenLastCalledWith(false);
+    await expect.element(box).not.toBeChecked();
+    await expect.poll(() => details().open).toBe(true);
+    await expect.element(page.getByText('TWO')).toBeVisible();
+  });
+
+  it('starts folded when already viewed, and opening it keeps the mark', async () => {
+    await render(GroupFileCard, {
+      entry,
+      viewed: true,
+      onviewedchange: vi.fn(),
+    });
+    const box = page.getByRole('checkbox', { name: 'Viewed: src/a.ts' });
+    await expect.element(box).toBeChecked();
+    expect(details().open).toBe(false);
+    details().open = true;
+    await expect.element(page.getByText('TWO')).toBeVisible();
+    await expect.element(box).toBeChecked();
   });
 });

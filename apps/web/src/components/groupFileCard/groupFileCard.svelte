@@ -20,6 +20,10 @@
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
     /** Anchor for jumping to this card. */
     id?: string;
+    /** Whether the reviewer marked this card viewed. */
+    viewed?: boolean;
+    /** Shows the Viewed checkbox; called when the reviewer ticks or clears it. */
+    onviewedchange?: (viewed: boolean) => void;
   };
 
   export { LARGE_DIFF_LINES };
@@ -27,6 +31,7 @@
 
 <script lang="ts">
   import type { DiffSide } from '@lythium/api/types';
+  import { untrack } from 'svelte';
   import CommentInput from '#components/commentInput/commentInput.svelte';
   import DiffLine from '#components/diffLine/diffLine.svelte';
   import FileCardHeader from '#components/fileCardHeader/fileCardHeader.svelte';
@@ -49,10 +54,24 @@
     oncomment,
     onreply,
     id,
+    viewed = false,
+    onviewedchange,
   }: GroupFileCardProps = $props();
 
   const ranged = $derived(entry.startLine !== null && entry.endLine !== null);
-  let open = $state((() => (entry.file?.changes ?? 0) <= LARGE_DIFF_LINES)());
+  let open = $state(
+    untrack(() => !viewed && (entry.file?.changes ?? 0) <= LARGE_DIFF_LINES),
+  );
+
+  // Marking the card viewed folds it away and clearing the mark opens it, even
+  // a large diff, whether the checkbox or the group's mark changed it. Opening
+  // or closing by hand leaves the mark alone.
+  let shownViewed = untrack(() => viewed);
+  $effect.pre(() => {
+    if (viewed === shownViewed) return;
+    shownViewed = viewed;
+    open = !viewed;
+  });
 
   // One parse serves both the header totals (ranged, even while collapsed)
   // and the rows (open). A collapsed whole-file card parses nothing.
@@ -126,7 +145,23 @@
       filename={entry.path}
       additions={totals.additions}
       deletions={totals.deletions}
-    />
+    >
+      {#snippet end()}
+        {#if onviewedchange}
+          <!-- A checkbox inside the summary is its own activation target, so it
+               never opens or closes the card. -->
+          <label class="viewed">
+            <input
+              type="checkbox"
+              aria-label="Viewed: {entry.path}{ranged ? ` lines ${entry.startLine}–${entry.endLine}` : ''}"
+              checked={viewed}
+              onchange={(event) => onviewedchange(event.currentTarget.checked)}
+            >
+            Viewed
+          </label>
+        {/if}
+      {/snippet}
+    </FileCardHeader>
   </summary>
 
   {#if ranged}
@@ -203,6 +238,8 @@
   @reference "#app.css";
 
   .group-file-card {
+    /* Keeps the header's z-index inside the card. */
+    isolation: isolate;
     overflow: clip;
     border: 1px solid var(--color-card-border-token);
     border-radius: var(--radius-xl);
@@ -210,9 +247,17 @@
     scroll-margin-top: calc(var(--sticky-top, 0px) + --spacing(4));
   }
 
+  /*
+   * Sticks below the page's title row like DiffCard's, so the Viewed checkbox
+   * stays in reach partway down a long diff.
+   */
   summary {
     display: block;
     cursor: pointer;
+    position: sticky;
+    top: var(--sticky-top, 0px);
+    /* Above the rows, whose comment buttons and threads are positioned too. */
+    z-index: 2;
 
     &::-webkit-details-marker {
       display: none;
@@ -222,6 +267,25 @@
       outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
       border-radius: var(--radius-xl);
+    }
+  }
+
+  /* Same as the Viewed checkbox in the all-files view's DiffCard. */
+  .viewed {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: --spacing(1.5);
+    color: light-dark(var(--color-slate-600), var(--color-zinc-400));
+    /* The header around it is monospace; the label uses the app's sans font. */
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
+    cursor: pointer;
+
+    & input {
+      margin: 0;
+      accent-color: light-dark(var(--color-blue-600), var(--color-blue-500));
+      cursor: inherit;
     }
   }
 

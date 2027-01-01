@@ -6,7 +6,11 @@ import type {
   ReviewProgressResponse,
   SubmitReviewRequest,
 } from '@lythium/api/types';
+import { SvelteMap } from 'svelte/reactivity';
 import type { ApiError, ApiResult, GuidedApi } from './guidedApi.ts';
+
+/** Where a guided file card sits: a group's id, or the unassigned changes. */
+export type EntryBucket = number | 'unassigned';
 
 export type Loadable<T> =
   | { state: 'loading' }
@@ -64,6 +68,8 @@ function published(
   };
 }
 
+const fileMarkKey = (bucket: EntryBucket, key: string) => `${bucket}|${key}`;
+
 /**
  * Guided review state for one PR at the head sha the page's diff was read
  * at: its groups, the reviewer's own progress, and the review threads
@@ -96,6 +102,14 @@ export class GuidedReviewState {
   private submittedDrafts = new Set<string>();
   /** Counts submitted reviews, to spot writes that one overtook. */
   private submits = 0;
+  /**
+   * Groups already reviewed when progress first loaded: their cards start
+   * viewed. Read once, so later group marks never change file marks.
+   */
+  private seeded = $state.raw<ReadonlySet<number>>(new Set());
+  private seededOnce = false;
+  /** Viewed marks the reviewer set on cards, for this page only. */
+  private fileMarks = new SvelteMap<string, boolean>();
 
   constructor(api: GuidedApi, headSha: string) {
     this.api = api;
@@ -150,6 +164,27 @@ export class GuidedReviewState {
   async loadProgress() {
     this.progress = loading;
     this.progress = loaded(await this.api.progress());
+    if (this.progress.state === 'ready' && !this.seededOnce) {
+      this.seededOnce = true;
+      this.seeded = new Set(this.progress.data.groups.reviewedIds);
+    }
+  }
+
+  /**
+   * Whether the reviewer marked a guided card viewed. Cards are told apart by
+   * entry, not path: two ranges of one file, or one file in two groups, each
+   * have their own mark. Marks are never saved.
+   */
+  isFileViewed(bucket: EntryBucket, key: string): boolean {
+    return (
+      this.fileMarks.get(fileMarkKey(bucket, key)) ??
+      (bucket !== 'unassigned' && this.seeded.has(bucket))
+    );
+  }
+
+  /** Marks one card viewed or not, on this page only; nothing is sent. */
+  setFileViewed(bucket: EntryBucket, key: string, viewed: boolean) {
+    this.fileMarks.set(fileMarkKey(bucket, key), viewed);
   }
 
   async loadComments() {

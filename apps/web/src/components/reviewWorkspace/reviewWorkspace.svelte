@@ -65,6 +65,7 @@
     filterFiles,
     pruneFileTree,
   } from '#lib/review/fileTree.ts';
+  import { keepInPlace as keepHeaderInPlace } from '#lib/review/keepInPlace.ts';
   import { getReviewNavigator } from '#lib/review/reviewNavigator.svelte.ts';
   import { topEdge } from '#lib/topEdge.ts';
 
@@ -123,23 +124,12 @@
   const barHeight = $derived(barBox?.[0]?.blockSize ?? 0);
   let barStuck = $state(false);
 
-  /**
-   * Folding a file takes away the lines being read, which would leave the
-   * reviewer further down the page. Its header stays where it was instead.
-   */
-  async function keepInPlace(path: string, change: () => void) {
-    const header = document
-      .getElementById(anchor(path))
-      ?.querySelector('summary');
-    const before = header?.getBoundingClientRect().top;
-    change();
-    await tick();
-    if (!header?.isConnected || before === undefined) return;
-    window.scrollBy({
-      top: header.getBoundingClientRect().top - before,
-      behavior: 'instant',
-    });
-  }
+  /** Changes a file's mark with its header staying where it was. */
+  const keepInPlace = (path: string, change: () => void) =>
+    keepHeaderInPlace(
+      document.getElementById(anchor(path))?.querySelector('summary'),
+      change,
+    );
 
   const viewedCount = $derived(
     files.filter((f) => viewedPaths.has(f.filename)).length,

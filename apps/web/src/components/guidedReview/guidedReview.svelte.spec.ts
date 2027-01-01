@@ -1407,3 +1407,344 @@ describe('sidebar file lists', () => {
     expect(inner.scrollWidth).toBe(inner.clientWidth);
   });
 });
+
+describe('Viewed marks on guided cards', () => {
+  // src/api.ts twice in group 10 and again in group 20; README.md unassigned.
+  const marksData = (): ReviewGroupsResponse => ({
+    ...groupsData(),
+    groups: [
+      {
+        id: 10,
+        name: 'API changes',
+        description: null,
+        position: 0,
+        source: 'manual',
+        createdBy: 1,
+        files: [
+          { path: 'src/api.ts', startLine: 1, endLine: 2 },
+          { path: 'src/ui.ts', startLine: null, endLine: null },
+          { path: 'src/api.ts', startLine: 3, endLine: 4 },
+        ],
+      },
+      {
+        id: 20,
+        name: 'User interface',
+        description: null,
+        position: 1,
+        source: 'manual',
+        createdBy: 1,
+        files: [
+          { path: 'src/ui.ts', startLine: null, endLine: null },
+          { path: 'src/api.ts', startLine: 2, endLine: 2 },
+        ],
+      },
+    ],
+  });
+
+  const setupMarks = (over: Partial<GuidedApi> = {}) =>
+    setup(fakeApi({ groups: vi.fn(() => ok(marksData())), ...over }));
+
+  const box = (name: string) => page.getByRole('checkbox', { name });
+  const FIRST = 'Viewed: src/api.ts lines 1–2';
+  const SECOND = 'Viewed: src/api.ts lines 3–4';
+  const UI = 'Viewed: src/ui.ts';
+  const cardOf = (name: string) =>
+    (box(name).element() as HTMLElement).closest(
+      'details',
+    ) as HTMLDetailsElement;
+  /** Every box in the open group, ticked or not, in order. */
+  const marks = () =>
+    [
+      ...document.querySelectorAll<HTMLInputElement>(
+        '.group-file-card input[type="checkbox"]',
+      ),
+    ].map((b) => [
+      b.getAttribute('aria-label'),
+      b.checked,
+      b.closest('details')?.open,
+    ]);
+  const openGroup = (name: RegExp) =>
+    sidebar().getByRole('button', { name }).first().click();
+
+  /** No request beyond the first load, and no group mark saved. */
+  function expectNoRequests(api: GuidedApi) {
+    expect(api.setGroupReviewed).not.toHaveBeenCalled();
+    expect(api.groups).toHaveBeenCalledTimes(1);
+    expect(api.progress).toHaveBeenCalledTimes(1);
+    expect(api.comments).toHaveBeenCalledTimes(1);
+  }
+
+  it('marks each card on its own, even the same file twice or in two groups', async () => {
+    const api = fakeApi({ groups: vi.fn(() => ok(marksData())) });
+    const { review } = await setup(api);
+    await box(FIRST).click();
+    await expect.element(box(FIRST)).toBeChecked();
+    await expect.poll(() => cardOf(FIRST).open).toBe(false);
+    expect(marks()).toEqual([
+      [FIRST, true, false],
+      [UI, false, true],
+      [SECOND, false, true],
+    ]);
+
+    await openGroup(/^User interface/);
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    expect(marks()).toEqual([
+      [UI, false, true],
+      ['Viewed: src/api.ts lines 2–2', false, true],
+    ]);
+    await box(UI).click();
+
+    await openGroup(/^API changes/);
+    await expect
+      .element(page.getByRole('heading', { name: 'API changes' }))
+      .toBeVisible();
+    expect(marks()).toEqual([
+      [FIRST, true, false],
+      [UI, false, true],
+      [SECOND, false, true],
+    ]);
+    // Cards only: the group is still unreviewed.
+    expect(review.reviewedIds).toEqual([]);
+    await expect
+      .element(page.getByRole('button', { name: 'Mark Group as Reviewed' }))
+      .toBeVisible();
+    expectNoRequests(api);
+  });
+
+  it('keeps unassigned marks apart from the groups', async () => {
+    const api = fakeApi({ groups: vi.fn(() => ok(marksData())) });
+    const { review } = await setup(api);
+    await openGroup(/Unassigned changes/);
+    await box('Viewed: README.md').click();
+    await expect
+      .poll(() => marks())
+      .toEqual([['Viewed: README.md', true, false]]);
+    expect(review.isFileViewed('unassigned', '0:README.md:-')).toBe(true);
+    expect(review.isFileViewed(10, '0:README.md:-')).toBe(false);
+
+    await openGroup(/^API changes/);
+    expect(marks().every(([, checked]) => checked === false)).toBe(true);
+    await openGroup(/Unassigned changes/);
+    await expect
+      .poll(() => marks())
+      .toEqual([['Viewed: README.md', true, false]]);
+    expectNoRequests(api);
+  });
+
+  it('unticks one card, reopening it', async () => {
+    await setupMarks();
+    await box(UI).click();
+    await expect.poll(() => cardOf(UI).open).toBe(false);
+    await box(UI).click();
+    await expect.element(box(UI)).not.toBeChecked();
+    await expect.poll(() => cardOf(UI).open).toBe(true);
+    await expect.element(page.getByText('new ui')).toBeVisible();
+  });
+
+  it('ticks every card in the group once it is marked reviewed, and no other', async () => {
+    const api = fakeApi({ groups: vi.fn(() => ok(marksData())) });
+    await setup(api);
+    await page.getByRole('button', { name: 'Mark Group as Reviewed' }).click();
+    expect(api.setGroupReviewed).toHaveBeenCalledWith(10, true);
+    // It moves on to the next group, whose cards are untouched.
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    expect(marks()).toEqual([
+      [UI, false, true],
+      ['Viewed: src/api.ts lines 2–2', false, true],
+    ]);
+
+    await openGroup(/^API changes/);
+    await expect
+      .poll(() => marks())
+      .toEqual([
+        [FIRST, true, false],
+        [UI, true, false],
+        [SECOND, true, false],
+      ]);
+  });
+
+  it('keeps card marks as they are when the group is marked not reviewed', async () => {
+    const api = fakeApi({ groups: vi.fn(() => ok(marksData())) });
+    const { review } = await setup(api);
+    await page.getByRole('button', { name: 'Mark Group as Reviewed' }).click();
+    await openGroup(/^API changes/);
+    await box(UI).click();
+    await page
+      .getByRole('button', { name: 'Mark Group as Not Reviewed' })
+      .click();
+    expect(api.setGroupReviewed).toHaveBeenLastCalledWith(10, false);
+    await expect
+      .element(page.getByRole('button', { name: 'Mark Group as Reviewed' }))
+      .toBeVisible();
+    expect(review.reviewedIds).toEqual([]);
+    expect(marks()).toEqual([
+      [FIRST, true, false],
+      [UI, false, true],
+      [SECOND, true, false],
+    ]);
+  });
+
+  it('leaves the cards unticked when the group mark is not saved', async () => {
+    await setupMarks({
+      setGroupReviewed: vi.fn(() =>
+        fail(502, 'Could not save the review mark'),
+      ),
+    });
+    await page.getByRole('button', { name: 'Mark Group as Reviewed' }).click();
+    await expect
+      .element(page.getByText(/The review mark wasn't saved/))
+      .toBeVisible();
+    expect(marks()).toEqual([
+      [FIRST, false, true],
+      [UI, false, true],
+      [SECOND, false, true],
+    ]);
+  });
+
+  it('starts groups reviewed earlier ticked, and lets a card be unticked', async () => {
+    const { review } = await setupMarks({
+      progress: vi.fn(() => ok(progressData([10]))),
+    });
+    await openGroup(/^API changes/);
+    await expect
+      .poll(() => marks())
+      .toEqual([
+        [FIRST, true, false],
+        [UI, true, false],
+        [SECOND, true, false],
+      ]);
+    await box(SECOND).click();
+    await expect.poll(() => cardOf(SECOND).open).toBe(true);
+
+    // Other groups start unticked.
+    await openGroup(/^User interface/);
+    expect(marks().every(([, checked]) => checked === false)).toBe(true);
+
+    await openGroup(/^API changes/);
+    await page
+      .getByRole('button', { name: 'Mark Group as Not Reviewed' })
+      .click();
+    await expect
+      .element(page.getByRole('button', { name: 'Mark Group as Reviewed' }))
+      .toBeVisible();
+    expect(review.reviewedIds).toEqual([]);
+    expect(marks()).toEqual([
+      [FIRST, true, false],
+      [UI, true, false],
+      [SECOND, false, true],
+    ]);
+  });
+
+  it('keeps marks through the file tree, whose own marks stay as they were', async () => {
+    const save = vi.fn(async () => {});
+    const api = fakeApi({ groups: vi.fn(() => ok(marksData())) });
+    const review = new GuidedReviewState(api, HEAD);
+    await review.load();
+    await render(GuidedReview, {
+      files,
+      review,
+      viewed: { paths: [], save },
+    });
+    await box(FIRST).click();
+    await box(UI).click();
+
+    await page.getByRole('button', { name: 'Show all files' }).click();
+    for (const f of files) {
+      await expect
+        .element(page.getByRole('checkbox', { name: `Viewed: ${f.filename}` }))
+        .not.toBeChecked();
+    }
+    await page.getByRole('button', { name: /Back to review groups/ }).click();
+    await expect
+      .poll(() => marks())
+      .toEqual([
+        [FIRST, true, false],
+        [UI, true, false],
+        [SECOND, false, true],
+      ]);
+    expect(save).not.toHaveBeenCalled();
+    expectNoRequests(api);
+  });
+
+  describe('on a long diff', () => {
+    const STICKY = 64;
+    const long = file(
+      'src/long.ts',
+      [
+        '@@ -1,300 +1,300 @@',
+        ...Array.from({ length: 300 }, (_, i) => `+line ${i + 1}`),
+      ].join('\n'),
+    );
+
+    beforeEach(() => {
+      document.documentElement.style.setProperty('--sticky-top', `${STICKY}px`);
+      document.body.style.paddingBottom = '2000px';
+    });
+
+    afterEach(() => {
+      document.documentElement.style.removeProperty('--sticky-top');
+      document.body.style.removeProperty('padding-bottom');
+      window.scrollTo(0, 0);
+    });
+
+    it('keeps the header in place when ticked partway down', async () => {
+      const review = new GuidedReviewState(
+        fakeApi({
+          groups: vi.fn(() =>
+            ok<ReviewGroupsResponse>({
+              ...groupsData(),
+              unassigned: [],
+              groups: [
+                {
+                  id: 10,
+                  name: 'Long',
+                  description: null,
+                  position: 0,
+                  source: 'manual',
+                  createdBy: 1,
+                  files: [
+                    { path: 'src/long.ts', startLine: null, endLine: null },
+                    { path: 'src/ui.ts', startLine: null, endLine: null },
+                  ],
+                },
+              ],
+            }),
+          ),
+        }),
+        HEAD,
+      );
+      await review.load();
+      await render(GuidedReview, { files: [long, ...files], review });
+      await expect
+        .element(page.getByText('line 150', { exact: true }))
+        .toBeVisible();
+
+      const card = cardOf('Viewed: src/long.ts');
+      const summary = card.querySelector('summary') as HTMLElement;
+      window.scrollTo(
+        0,
+        card.getBoundingClientRect().top + window.scrollY + 2000,
+      );
+      // The header sticks below the page's title row while its lines scroll by.
+      await expect
+        .poll(() => Math.round(summary.getBoundingClientRect().top))
+        .toBe(STICKY);
+
+      (box('Viewed: src/long.ts').element() as HTMLInputElement).focus({
+        preventScroll: true,
+      });
+      await userEvent.keyboard(' ');
+      await expect.poll(() => card.open).toBe(false);
+      await expect
+        .poll(() => Math.round(summary.getBoundingClientRect().top))
+        .toBe(STICKY);
+      // The next card follows right after, not a screenful further down.
+      const next = cardOf(UI).getBoundingClientRect().top;
+      expect(next).toBeLessThan(window.innerHeight);
+    });
+  });
+});
