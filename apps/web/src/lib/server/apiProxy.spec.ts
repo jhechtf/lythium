@@ -83,6 +83,59 @@ describe('forwardToApi', () => {
     );
   });
 
+  it('forwards a DELETE without a body and passes on its 204', async () => {
+    const fetch = reply(null, 204);
+    const del = {
+      ...options,
+      method: 'DELETE' as const,
+      path: '/review-comments/PRRC_1',
+    };
+    // No content type and no body: a DELETE isn't refused for either.
+    const request = new Request('http://web.test', { method: 'DELETE' });
+    const res = await forwardToApi(event(fetch, { request }), del);
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+    expect(fetch).toHaveBeenCalledWith(
+      'http://api.test/repos/github/acme/web/pr/7/review-comments/PRRC_1',
+      {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer tok' },
+        body: undefined,
+      },
+    );
+  });
+
+  it('still only forwards JSON bodies for PATCH', async () => {
+    const fetch = reply({ comment: {} });
+    const patch = {
+      ...options,
+      method: 'PATCH' as const,
+      path: '/review-comments/PRRC_1',
+    };
+    const form = await forwardToApi(
+      event(fetch, {
+        request: new Request('http://web.test', {
+          method: 'PATCH',
+          headers: { 'content-type': 'text/plain' },
+          body: 'body=x',
+        }),
+      }),
+      patch,
+    );
+    expect(form.status).toBe(415);
+    const empty = await forwardToApi(
+      event(fetch, {
+        request: new Request('http://web.test', {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+        }),
+      }),
+      patch,
+    );
+    expect(empty.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('passes on the error codes clients handle, and nothing else', async () => {
     const fetch = reply(
       { error: 'Moved on', code: 'stale_head', headSha: 'def', secret: 'x' },

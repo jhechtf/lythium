@@ -15,6 +15,8 @@ export type CommentProps = {
 	body?: string;
 	/** Rich comment content, rendered in place of `body`. */
 	children?: Snippet<[]>;
+	/** Controls at the end of the author row, e.g. Edit and Delete. */
+	actions?: Snippet<[]>;
 	class?: ClassValue;
 };
 </script>
@@ -27,6 +29,7 @@ export type CommentProps = {
     datetime,
     body,
     children,
+    actions,
     class: className,
   }: CommentProps = $props();
 </script>
@@ -46,6 +49,7 @@ export type CommentProps = {
     <header class="meta">
       <span class="author">{author}</span>
       <time class="timestamp" datetime={datetime} title={timestamp}>{timestamp}</time>
+      {#if actions}<span class="actions">{@render actions()}</span>{/if}
     </header>
     <div class="body">
       {#if children}{@render children()}{:else}{body}{/if}
@@ -114,6 +118,13 @@ export type CommentProps = {
     color: var(--color-subtle-token);
     font-size: var(--text-xs);
     font-weight: var(--font-weight-normal);
+  }
+
+  .actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: calc(var(--spacing) * 1);
+    margin-inline-start: auto;
   }
 
   .body {

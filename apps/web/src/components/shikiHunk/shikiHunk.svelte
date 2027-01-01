@@ -22,6 +22,10 @@
       req: Omit<CreateReviewCommentRequest, 'commitId'>,
     ) => Promise<ApiResult<unknown>>;
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Edits one of the reviewer's own pending comments. */
+    onedit?: (commentId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Deletes one of the reviewer's own pending comments. */
+    ondelete?: (commentId: string) => Promise<ApiResult<unknown>>;
     /** Shown until Shiki has loaded, and if it fails to. */
     children: Snippet;
   };
@@ -40,8 +44,18 @@
   import { lineKey } from '#lib/review/guided.ts';
   import InlineComposer from './inlineComposer.svelte';
 
-  let { filename, index, rows, side, threads, oncomment, onreply, children }: ShikiHunkProps =
-    $props();
+  let {
+    filename,
+    index,
+    rows,
+    side,
+    threads,
+    oncomment,
+    onreply,
+    onedit,
+    ondelete,
+    children,
+  }: ShikiHunkProps = $props();
 
   let html = $state<string | null>(null);
   /** The rows `html` shows; behind `rows` until the next render is done. */
@@ -125,11 +139,19 @@
     const app = mount(ReviewThread, {
       target: host,
       props: {
+        // A thread that's gone (its last comment deleted) shows nothing
+        // until the redraw takes its slot away.
         get thread() {
-          return threads.find((t) => t.id === id) ?? initial;
+          return threads.find((t) => t.id === id) ?? { ...initial, comments: [] };
         },
         get onreply() {
           return onreply;
+        },
+        get onedit() {
+          return onedit;
+        },
+        get ondelete() {
+          return ondelete;
         },
       },
     });

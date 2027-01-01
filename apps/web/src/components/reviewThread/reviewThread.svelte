@@ -6,6 +6,10 @@
     thread: ReviewThread;
     /** Saves a reply in the reviewer's pending review. Without it, no reply box. */
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Saves an edit to one of the reviewer's own pending comments. */
+    onedit?: (commentId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Deletes one of the reviewer's own pending comments. */
+    ondelete?: (commentId: string) => Promise<ApiResult<unknown>>;
   };
 
   const format = new Intl.DateTimeFormat(undefined, {
@@ -31,11 +35,14 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import Badge from '#components/badge/badge.svelte';
-  import Comment from '#components/comment/comment.svelte';
   import CommentInput from '#components/commentInput/commentInput.svelte';
+  import ThreadComment from './threadComment.svelte';
 
-  let { thread, onreply }: ReviewThreadProps = $props();
+  let { thread, onreply, onedit, ondelete }: ReviewThreadProps = $props();
+
+  let section: HTMLElement | undefined = $state();
 
   let draft = $state('');
   let saving = $state(false);
@@ -50,6 +57,25 @@
     if (result.ok) draft = '';
     else failure = result.error.message;
   }
+
+  /**
+   * Deletes a comment, then keeps focus nearby: on the thread while it has
+   * comments, or else on the diff around it, since an empty thread goes away.
+   */
+  async function remove(commentId: string): Promise<ApiResult<unknown>> {
+    if (!ondelete) throw new Error('No ondelete');
+    const around =
+      section?.parentElement?.closest<HTMLElement>('[tabindex="0"]') ??
+      section?.closest('details')?.querySelector<HTMLElement>('summary') ??
+      null;
+    const result = await ondelete(commentId);
+    if (result.ok) {
+      await tick();
+      if (section?.isConnected && thread.comments.length > 0) section.focus();
+      else around?.focus();
+    }
+    return result;
+  }
 </script>
 
 <!--
@@ -57,21 +83,24 @@
   Comment Input. Replies stay in the reviewer's pending review until Finish
   Review publishes them.
 -->
-<section class="thread" aria-label="Review thread on {where(thread).toLowerCase()}">
+{#if thread.comments.length > 0}
+<section
+  class="thread"
+  aria-label="Review thread on {where(thread).toLowerCase()}"
+  tabindex="-1"
+  bind:this={section}
+>
   <p class="meta">
     <span>{where(thread)}</span>
     {#if thread.isOutdated}<Badge>Outdated</Badge>{/if}
     {#if thread.isResolved}<Badge variant="success">Resolved</Badge>{/if}
   </p>
   {#each thread.comments as comment (comment.id)}
-    <Comment
-      author={comment.author?.login ?? 'Deleted user'}
-      avatarUrl={comment.author?.avatarUrl?.startsWith('https://')
-        ? comment.author.avatarUrl
-        : null}
+    <ThreadComment
+      {comment}
       timestamp={comment.pending ? `Pending · ${when(comment)}` : when(comment)}
-      datetime={comment.createdAt}
-      body={comment.body}
+      {onedit}
+      ondelete={ondelete && remove}
     />
   {/each}
   {#if onreply && thread.viewerCanReply}
@@ -89,6 +118,7 @@
     <p class="error" role="alert">{failure}</p>
   {/if}
 </section>
+{/if}
 
 <style>
   @reference "#app.css";
@@ -101,6 +131,11 @@
     border-block: 1px solid var(--color-card-border-token);
     background-color: var(--color-thread-token);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: -2px;
+    }
   }
 
   .meta {

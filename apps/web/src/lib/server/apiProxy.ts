@@ -5,7 +5,7 @@ import { clearSession } from './session.ts';
 type PRParams = { owner: string; repo: string; number: string };
 
 export type ForwardOptions = {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** API path under the PR, e.g. `/groups`. Segments must already be encoded. */
   path: string;
   /** Shown when the API can't be reached or fails, e.g. `Could not load the review groups`. */
@@ -23,8 +23,9 @@ function encode(value: string) {
 
 /**
  * Forwards one guided-review request to the API with the session token,
- * which never reaches the browser. Writes must be JSON (so a cross-site form
- * can't send one). The API's own answer comes back for success and for the
+ * which never reaches the browser. Writes with a body must be JSON (so a
+ * cross-site form can't send one); a DELETE has no body, and a cross-site page
+ * can't send one without CORS. The API's own answer comes back for success and for the
  * errors a client handles (`stale_head`, `own_pr`, …); anything else is a 502
  * with `failure`. A 401 means GitHub refused the token: the session is over.
  */
@@ -41,7 +42,7 @@ export async function forwardToApi(
   if (!token) return json({ error: 'Sign in to continue' }, { status: 401 });
 
   let body: string | undefined;
-  if (options.method !== 'GET') {
+  if (options.method !== 'GET' && options.method !== 'DELETE') {
     const type = request.headers.get('content-type') ?? '';
     if (!/^application\/json\b/i.test(type)) {
       return json({ error: 'Expected a JSON body' }, { status: 415 });

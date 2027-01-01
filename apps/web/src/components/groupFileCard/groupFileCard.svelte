@@ -18,6 +18,10 @@
       req: Omit<CreateReviewCommentRequest, 'commitId'>,
     ) => Promise<ApiResult<unknown>>;
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Edits one of the reviewer's own pending comments. */
+    onedit?: (commentId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Deletes one of the reviewer's own pending comments. */
+    ondelete?: (commentId: string) => Promise<ApiResult<unknown>>;
     /** Anchor for jumping to this card. */
     id?: string;
   };
@@ -48,6 +52,8 @@
     showOutdated = true,
     oncomment,
     onreply,
+    onedit,
+    ondelete,
     id,
   }: GroupFileCardProps = $props();
 
@@ -160,7 +166,7 @@
                 {/if}
               </div>
               {#each byRow.get(row) ?? [] as thread (thread.id)}
-                <div class="inline"><ReviewThread {thread} {onreply} /></div>
+                <div class="inline"><ReviewThread {thread} {onreply} {onedit} {ondelete} /></div>
               {/each}
               {#if target && target.side === at.side && target.line === at.line}
                 <div class="inline composer">
@@ -192,7 +198,7 @@
       <div class="outdated">
         <p class="note">Comments on earlier versions of this file</p>
         {#each placed.other as thread (thread.id)}
-          <ReviewThread {thread} {onreply} />
+          <ReviewThread {thread} {onreply} {onedit} {ondelete} />
         {/each}
       </div>
     {/if}

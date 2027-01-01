@@ -12,6 +12,7 @@ import type {
   ReviewProgressResponse,
   SubmitReviewRequest,
   SubmitReviewResponse,
+  UpdateReviewCommentResponse,
   UpdateReviewGroupRequest,
 } from '@lythium/api/types';
 
@@ -47,7 +48,7 @@ async function call<T>(
   fetch: Fetch,
   url: string,
   fallback: string,
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' = 'GET',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   body?: unknown,
 ): Promise<ApiResult<T>> {
   let res: Response;
@@ -177,6 +178,23 @@ export function createGuidedApi(
         'Could not save the reply',
         'POST',
         { body },
+      ),
+    /** Edits one of the reviewer's own comments. */
+    updateComment: (commentId: string, body: string) =>
+      call<UpdateReviewCommentResponse>(
+        fetch,
+        `${base}/comments/${encodeURIComponent(commentId)}`,
+        'Could not save the comment',
+        'PATCH',
+        { body },
+      ),
+    /** Deletes one of the reviewer's own comments; no body either way. */
+    deleteComment: (commentId: string) =>
+      call<void>(
+        fetch,
+        `${base}/comments/${encodeURIComponent(commentId)}`,
+        'Could not delete the comment',
+        'DELETE',
       ),
     submitReview: (req: SubmitReviewRequest) =>
       call<SubmitReviewResponse>(

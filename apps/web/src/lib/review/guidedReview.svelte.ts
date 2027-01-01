@@ -1,6 +1,7 @@
 import type {
   CreateReviewCommentRequest,
   PendingReview,
+  ReviewComment,
   ReviewCommentsResponse,
   ReviewGroupsResponse,
   ReviewProgressResponse,
@@ -40,6 +41,65 @@ function shownPending(data: ReviewCommentsResponse, id: string): Set<string> {
  */
 function withItem<T extends { id: string }>(items: T[], item: T): T[] {
   return items.some((i) => i.id === item.id) ? items : [...items, item];
+}
+
+/** The same threads with comment `id` changed by `change`, if it's shown. */
+function withComment(
+  data: ReviewCommentsResponse,
+  id: string,
+  change: (comment: ReviewComment) => ReviewComment,
+): ReviewCommentsResponse {
+  return {
+    ...data,
+    files: data.files.map((f) => ({
+      ...f,
+      threads: f.threads.map((t) =>
+        t.comments.some((c) => c.id === id)
+          ? {
+              ...t,
+              comments: t.comments.map((c) => (c.id === id ? change(c) : c)),
+            }
+          : t,
+      ),
+    })),
+  };
+}
+
+/**
+ * The same threads without comment `id`. A thread left empty goes too, and a
+ * pending comment no longer counts toward its draft. The draft itself stays:
+ * only a read can tell whether the API dropped it once it was empty.
+ */
+function withoutComment(
+  data: ReviewCommentsResponse,
+  id: string,
+): ReviewCommentsResponse {
+  const gone = data.files
+    .flatMap((f) => f.threads.flatMap((t) => t.comments))
+    .find((c) => c.id === id);
+  // A refresh already left it out, and counted without it.
+  if (!gone) return data;
+  const draft = data.pendingReview;
+  const counted = gone.pending && draft !== null && gone.reviewId === draft.id;
+  return {
+    ...data,
+    pendingReview:
+      draft && counted
+        ? { ...draft, commentCount: Math.max(0, draft.commentCount - 1) }
+        : draft,
+    files: data.files
+      .map((f) => ({
+        ...f,
+        threads: f.threads.flatMap((t) => {
+          if (!t.comments.some((c) => c.id === id)) return [t];
+          const comments = t.comments.filter((c) => c.id !== id);
+          if (comments.length === 0) return [];
+          // `pending` describes the root, which may have been the one deleted.
+          return [{ ...t, pending: comments[0].pending, comments }];
+        }),
+      }))
+      .filter((f) => f.threads.length > 0),
+  };
 }
 
 /** The same threads once review `id` is submitted; a newer draft stays pending. */
@@ -263,6 +323,36 @@ export class GuidedReviewState {
           pendingReview,
         ),
       );
+    }
+    return result;
+  }
+
+  /** Saves new Markdown for one of the reviewer's own comments. */
+  async editComment(commentId: string, body: string) {
+    const { submits } = this;
+    const result = await this.api.updateComment(commentId, body);
+    if (result.ok) {
+      const saved = result.data.comment;
+      this.updateComments(submits, (data) =>
+        withComment(data, commentId, (shown) => ({
+          ...saved,
+          // Finish Review may have published it while the edit was saving.
+          pending:
+            saved.pending &&
+            shown.pending &&
+            !(saved.reviewId && this.submittedDrafts.has(saved.reviewId)),
+        })),
+      );
+    }
+    return result;
+  }
+
+  /** Deletes one of the reviewer's own comments; its thread goes once empty. */
+  async deleteComment(commentId: string) {
+    const { submits } = this;
+    const result = await this.api.deleteComment(commentId);
+    if (result.ok) {
+      this.updateComments(submits, (data) => withoutComment(data, commentId));
     }
     return result;
   }
