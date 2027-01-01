@@ -26,7 +26,7 @@ export type ButtonProps = Omit<HTMLButtonAttributes, 'class' | 'children'> & {
 <style>
   .button {
     /* Figma "Button" (node 26:26): Theme=Light / Theme=Dark collapsed onto light-dark(). */
-    --bg-color: var(--background-color, light-dark(#2563eb, #1f6feb));
+    --bg-color: var(--background-color, var(--color-focus-token));
     --fg-color: var(--text-color, light-dark(var(--color-white), var(--color-white)));
     display: inline-flex;
     align-items: center;
@@ -53,14 +53,14 @@ export type ButtonProps = Omit<HTMLButtonAttributes, 'class' | 'children'> & {
     }
 
     &.secondary {
-      --bg-color: var(--background-color, light-dark(#0f172a, #c9d1d9));
+      --bg-color: var(--background-color, var(--color-on-card-token));
       --fg-color: var(--text-color, light-dark(var(--color-white), #0f1115));
       padding: 0.375rem 0.75rem;
       font-size: 13px;
     }
 
     &.action {
-      --bg-color: var(--background-color, light-dark(#0f172a, #c9d1d9));
+      --bg-color: var(--background-color, var(--color-on-card-token));
       --fg-color: var(--text-color, light-dark(var(--color-white), #0f1115));
       padding: 0.75rem 1.5rem;
       border-radius: var(--radius-lg);

@@ -66,12 +66,12 @@ const statusText: Record<SidebarItemStatus, string> = {
 
 <style>
   .sidebar-item {
-    --si-label: light-dark(#475569, #8b949e);
-    --si-ring-bg: light-dark(#fff, #161b22);
+    --si-label: var(--color-muted-token);
+    --si-ring-bg: var(--color-thread-token);
     --si-ring-border: light-dark(#cbd5e1, #484f58);
     --si-current-bg: light-dark(#eff6ff, #1f2937);
-    --si-current-border: light-dark(#e2e8f0, #21262d);
-    --si-current-text: light-dark(#2563eb, #58a6ff);
+    --si-current-border: var(--color-card-border-token);
+    --si-current-text: var(--color-link-token);
     --si-focus: light-dark(var(--color-blue-500), var(--color-blue-400));
 
     display: flex;
@@ -82,12 +82,12 @@ const statusText: Record<SidebarItemStatus, string> = {
     /* 1px transparent border on every status so Current does not shift layout. */
     padding: 12px 15px;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
     background-color: transparent;
     color: var(--si-label);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
-    font-size: 14px;
-    font-weight: 500;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
     line-height: normal;
     text-align: left;
     cursor: pointer;
@@ -127,8 +127,8 @@ const statusText: Record<SidebarItemStatus, string> = {
     border-radius: 10px;
     background-color: #22c55e;
     color: #fff;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-semibold);
     line-height: 1;
   }
 

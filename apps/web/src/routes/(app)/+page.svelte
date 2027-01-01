@@ -242,7 +242,7 @@
     &:hover { color: var(--i-fg); }
     &[aria-current='page'] { background: var(--i-select); color: var(--i-select-fg); font-weight: var(--font-weight-semibold); }
   }
-  .count { font-size: 12px; color: var(--i-fg-3); }
+  .count { font-size: var(--text-xs); color: var(--i-fg-3); }
   [aria-current='page'] .count { color: var(--i-accent); }
 
   main { padding: 1rem; @media (min-width: 48rem) { padding: 2rem; } }

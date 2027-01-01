@@ -94,7 +94,7 @@ export type TreeItemProps = {
     font-size: 13px;
     font-weight: var(--font-weight-normal);
     line-height: 1;
-    color: light-dark(var(--color-slate-600), #8b949e);
+    color: var(--color-muted-token);
     cursor: pointer;
   }
 
@@ -110,7 +110,7 @@ export type TreeItemProps = {
   .tree-item[data-selected="true"] {
     background-color: light-dark(#eff6ff, #1f2937);
     font-weight: var(--font-weight-medium);
-    color: light-dark(var(--color-slate-900), #c9d1d9);
+    color: var(--color-on-card-token);
   }
 
   .tree-item__chevron,
@@ -126,7 +126,7 @@ export type TreeItemProps = {
   }
 
   .tree-item__chevron {
-    color: light-dark(var(--color-slate-400), #484f58);
+    color: var(--color-subdued-token);
     transition: transform 0.15s ease;
   }
 
@@ -139,7 +139,7 @@ export type TreeItemProps = {
   }
 
   .tree-item__icon--file {
-    color: light-dark(var(--color-slate-400), #484f58);
+    color: var(--color-subdued-token);
   }
 
   .tree-item__label {

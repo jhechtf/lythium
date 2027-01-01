@@ -152,7 +152,7 @@
 
   .label {
     color: var(--color-subtle-token);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: var(--font-weight-bold);
     text-transform: uppercase;
   }
@@ -161,7 +161,7 @@
   .where,
   .status {
     color: var(--color-muted-token);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
@@ -183,7 +183,7 @@
     border: 0;
     background: none;
     color: var(--color-link-token);
-    font-size: 12px;
+    font-size: var(--text-xs);
     text-align: left;
     cursor: pointer;
 
@@ -202,7 +202,7 @@
     flex-direction: column;
     gap: --spacing(1);
     color: var(--color-danger-token);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.5;
     overflow-wrap: anywhere;
   }

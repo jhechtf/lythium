@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { token } from '#lib/testing/token.ts';
 import FileCardHeader from './fileCardHeader.svelte';
 
 type Scheme = 'light' | 'dark';
@@ -130,32 +131,21 @@ describe('FileCardHeader', () => {
   });
 
   it.each([
-    [
-      'light',
-      'rgb(248, 250, 252)',
-      'rgb(226, 232, 240)',
-      'rgb(15, 23, 42)',
-      'rgb(19, 115, 51)',
-      'rgb(197, 34, 31)',
-    ],
-    [
-      'dark',
-      'rgb(22, 27, 34)',
-      'rgb(33, 38, 45)',
-      'rgb(201, 209, 217)',
-      'rgb(63, 185, 80)',
-      'rgb(248, 81, 73)',
-    ],
+    ['light', 'rgb(248, 250, 252)', 'rgb(19, 115, 51)', 'rgb(197, 34, 31)'],
+    ['dark', 'rgb(22, 27, 34)', 'rgb(63, 185, 80)', 'rgb(248, 81, 73)'],
   ] as const)(
     'applies the %s Figma colors',
-    async (scheme, bg, border, pathColor, addColor, delColor) => {
+    async (scheme, bg, addColor, delColor) => {
+      const border = token(scheme, '--color-card-border-token');
       const { root } = await renderIn(scheme, sample);
       const { path, additions, deletions } = parts(root);
       const cs = getComputedStyle(root);
       expect(cs.backgroundColor).toBe(bg);
       expect(cs.borderTopColor).toBe(border);
       expect(cs.borderLeftColor).toBe(border);
-      expect(getComputedStyle(path).color).toBe(pathColor);
+      expect(getComputedStyle(path).color).toBe(
+        token(scheme, '--color-on-card-token'),
+      );
       expect(getComputedStyle(additions).color).toBe(addColor);
       expect(getComputedStyle(deletions).color).toBe(delColor);
     },

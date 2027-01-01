@@ -64,8 +64,8 @@ export type CommentProps = {
     padding: 12px 16px;
     /* Dark has a 1px border; Light keeps a transparent one so both themes share geometry. */
     border: 1px solid light-dark(transparent, #21262d);
-    border-radius: 8px;
-    background-color: light-dark(#f8fafc, #0f1115);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-canvas-token);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
     line-height: normal;
   }
@@ -75,8 +75,8 @@ export type CommentProps = {
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    border-radius: 16px;
-    background-color: light-dark(#94a3b8, #484f58);
+    border-radius: var(--radius-2xl);
+    background-color: var(--color-subdued-token);
     object-fit: cover;
   }
 
@@ -100,9 +100,9 @@ export type CommentProps = {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: light-dark(#0f172a, #c9d1d9);
+    color: var(--color-on-card-token);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: var(--font-weight-semibold);
   }
 
   /* The author gives way first; a long localized time truncates at half the row. */
@@ -111,15 +111,15 @@ export type CommentProps = {
     max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: light-dark(#94a3b8, #8b949e);
-    font-size: 12px;
-    font-weight: 400;
+    color: var(--color-subtle-token);
+    font-size: var(--text-xs);
+    font-weight: var(--font-weight-normal);
   }
 
   .body {
     color: light-dark(#475569, #c9d1d9);
-    font-size: 14px;
-    font-weight: 400;
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-normal);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

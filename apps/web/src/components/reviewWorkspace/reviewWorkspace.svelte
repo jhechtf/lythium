@@ -377,9 +377,9 @@
   @reference "#app.css";
 
   .review {
-    --border: light-dark(#e2e8f0, #21262d);
-    --muted: light-dark(#475569, #8b949e);
-    --surface: light-dark(#ffffff, #1a1d24);
+    --border: var(--color-card-border-token);
+    --muted: var(--color-muted-token);
+    --surface: var(--color-card-token);
 
     display: flex;
     flex: 1 1 0;
@@ -417,11 +417,11 @@
     margin: -2px -4px;
     box-sizing: content-box;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     background: transparent;
-    color: light-dark(#94a3b8, #8b949e);
+    color: var(--color-subtle-token);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: var(--font-weight-bold);
     text-transform: uppercase;
     cursor: pointer;
@@ -431,7 +431,7 @@
     }
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: 0;
     }
   }
@@ -450,17 +450,17 @@
     gap: 16px;
     min-width: 0;
     padding: 20px;
-    background-color: light-dark(#f8fafc, #1a1d24);
+    background-color: var(--color-workspace-token);
   }
 
   h2 {
-    color: light-dark(#0f172a, #c9d1d9);
+    color: var(--color-on-card-token);
     font-size: 22px;
     font-weight: var(--font-weight-bold);
   }
 
   .error {
-    color: light-dark(#b91c1c, #f85149);
+    color: var(--color-danger-token);
     font-size: 13px;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -486,7 +486,7 @@
     margin: 0 -20px;
     padding: --spacing(3) 20px;
     border-bottom: 1px solid transparent;
-    background-color: light-dark(#f8fafc, #1a1d24);
+    background-color: var(--color-workspace-token);
 
     &.stuck {
       border-bottom-color: var(--border);
@@ -554,12 +554,12 @@
     width: 200px;
     padding: 5px 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     background-color: var(--surface);
     color: var(--muted);
 
     &:focus-within {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -1px;
     }
 
@@ -568,7 +568,7 @@
       border: 0;
       outline: none;
       background: transparent;
-      color: light-dark(#0f172a, #c9d1d9);
+      color: var(--color-on-card-token);
       font-size: 13px;
     }
   }

@@ -4,6 +4,7 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import { rowPalette } from '#lib/highlight/palette.ts';
+import { token } from '#lib/testing/token.ts';
 import DiffLine from './diffLine.svelte';
 
 type Scheme = 'light' | 'dark';
@@ -178,20 +179,8 @@ describe('DiffLine', () => {
       'rgb(248, 81, 73)',
       'rgb(248, 81, 73)',
     ],
-    [
-      'context',
-      'light',
-      'rgb(255, 255, 255)',
-      'rgb(36, 41, 47)',
-      'rgb(71, 85, 105)',
-    ],
-    [
-      'context',
-      'dark',
-      'rgb(22, 27, 34)',
-      'rgb(201, 209, 217)',
-      'rgb(139, 148, 158)',
-    ],
+    ['context', 'light', 'rgb(255, 255, 255)', 'rgb(36, 41, 47)', null],
+    ['context', 'dark', 'rgb(22, 27, 34)', 'rgb(201, 209, 217)', null],
   ] as const)(
     'applies the %s/%s Figma colors',
     async (type, scheme, bg, fg, markerColor) => {
@@ -204,14 +193,16 @@ describe('DiffLine', () => {
       const { code, marker } = parts(root);
       expect(getComputedStyle(root).backgroundColor).toBe(bg);
       expect(getComputedStyle(code).color).toBe(fg);
-      expect(getComputedStyle(marker).color).toBe(markerColor);
+      expect(getComputedStyle(marker).color).toBe(
+        markerColor ?? token(scheme, '--color-muted-token'),
+      );
     },
   );
 
   it.each([
-    ['light', 'rgb(241, 245, 249)', 'rgb(148, 163, 184)', 'rgb(241, 245, 249)'],
-    ['dark', 'rgb(15, 17, 21)', 'rgb(72, 79, 88)', 'rgb(33, 38, 45)'],
-  ] as const)('styles the %s gutter', async (scheme, bg, fg, border) => {
+    ['light', 'rgb(241, 245, 249)', 'rgb(241, 245, 249)'],
+    ['dark', 'rgb(15, 17, 21)', 'rgb(33, 38, 45)'],
+  ] as const)('styles the %s gutter', async (scheme, bg, border) => {
     const { root } = await renderIn(scheme, {
       type: 'context',
       oldNumber: 18,
@@ -220,7 +211,7 @@ describe('DiffLine', () => {
     });
     const g = getComputedStyle(parts(root).gutter);
     expect(g.backgroundColor).toBe(bg);
-    expect(g.color).toBe(fg);
+    expect(g.color).toBe(token(scheme, '--color-subdued-token'));
     expect(g.borderTopWidth).toBe('1px');
     expect(g.borderTopColor).toBe(border);
     expect(g.boxSizing).toBe('border-box');

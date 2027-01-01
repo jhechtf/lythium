@@ -65,8 +65,8 @@ function splitPath(path: string): [dir: string, base: string] {
     width: 100%;
     min-width: 0;
     padding: 12px 16px;
-    border: 1px solid light-dark(#e2e8f0, #21262d);
-    border-radius: 8px;
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-lg);
     background-color: light-dark(#f8fafc, #161b22);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 13px;
@@ -78,7 +78,7 @@ function splitPath(path: string): [dir: string, base: string] {
     display: flex;
     flex: 1 1 auto;
     min-width: 0;
-    color: light-dark(#0f172a, #c9d1d9);
+    color: var(--color-on-card-token);
     font-weight: var(--font-weight-semibold);
     white-space: pre;
   }

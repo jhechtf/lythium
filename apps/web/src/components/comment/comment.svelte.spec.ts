@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { token } from '#lib/testing/token.ts';
 import Comment from './comment.svelte';
 
 type Scheme = 'light' | 'dark';
@@ -112,35 +113,25 @@ describe('Comment', () => {
   });
 
   it.each([
-    [
-      'light',
-      'rgb(248, 250, 252)',
-      'rgba(0, 0, 0, 0)',
-      'rgb(148, 163, 184)',
-      'rgb(15, 23, 42)',
-      'rgb(148, 163, 184)',
-      'rgb(71, 85, 105)',
-    ],
-    [
-      'dark',
-      'rgb(15, 17, 21)',
-      'rgb(33, 38, 45)',
-      'rgb(72, 79, 88)',
-      'rgb(201, 209, 217)',
-      'rgb(139, 148, 158)',
-      'rgb(201, 209, 217)',
-    ],
+    ['light', 'rgba(0, 0, 0, 0)', 'rgb(71, 85, 105)'],
+    ['dark', 'rgb(33, 38, 45)', 'rgb(201, 209, 217)'],
   ] as const)(
     'applies the %s Figma colors',
-    async (scheme, bg, border, avatarBg, authorColor, timeColor, bodyColor) => {
+    async (scheme, border, bodyColor) => {
       const { root } = await renderIn(scheme, sample);
       const { avatar, author, timestamp, body } = parts(root);
       const cs = getComputedStyle(root);
-      expect(cs.backgroundColor).toBe(bg);
+      expect(cs.backgroundColor).toBe(token(scheme, '--color-canvas-token'));
       expect(cs.borderTopColor).toBe(border);
-      expect(getComputedStyle(avatar).backgroundColor).toBe(avatarBg);
-      expect(getComputedStyle(author).color).toBe(authorColor);
-      expect(getComputedStyle(timestamp).color).toBe(timeColor);
+      expect(getComputedStyle(avatar).backgroundColor).toBe(
+        token(scheme, '--color-subdued-token'),
+      );
+      expect(getComputedStyle(author).color).toBe(
+        token(scheme, '--color-on-card-token'),
+      );
+      expect(getComputedStyle(timestamp).color).toBe(
+        token(scheme, '--color-subtle-token'),
+      );
       expect(getComputedStyle(body).color).toBe(bodyColor);
     },
   );

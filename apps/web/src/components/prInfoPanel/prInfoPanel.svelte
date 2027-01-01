@@ -227,14 +227,14 @@
   @reference "#app.css";
 
   .panel {
-    --border: light-dark(#e2e8f0, #21262d);
-    --text: light-dark(#0f172a, #c9d1d9);
+    --border: var(--color-card-border-token);
+    --text: var(--color-on-card-token);
 
     flex-shrink: 0;
     border-left: 1px solid var(--border);
-    background-color: light-dark(#ffffff, #161b22);
-    color: light-dark(#475569, #8b949e);
-    font-size: 12px;
+    background-color: var(--color-thread-token);
+    color: var(--color-muted-token);
+    font-size: var(--text-xs);
 
     &.open {
       width: 280px;
@@ -351,8 +351,8 @@
     flex-shrink: 0;
     width: 7px;
     height: 7px;
-    border-radius: 4px;
-    background-color: light-dark(#94a3b8, #484f58);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-subdued-token);
 
     &.good {
       background-color: #22c55e;
@@ -370,7 +370,7 @@
   .chip {
     padding: 3px 8px;
     border: 1px solid currentColor;
-    border-radius: 12px;
+    border-radius: var(--radius-xl);
     font-size: 11px;
     font-weight: var(--font-weight-semibold);
 
