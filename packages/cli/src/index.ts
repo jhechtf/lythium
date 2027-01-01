@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { program } from 'commander';
-import packageJson from '#package.json' with { type: 'json' };
 import { setDebug } from './git.ts';
+import { version } from './version.ts';
 
 // Register all commands
 import './auth.ts';
@@ -20,7 +20,7 @@ import './commands/sync.ts';
 program
   .name('ly')
   .description('Open-source, git-compatible stacked diff workflow CLI')
-  .version(packageJson.version)
+  .version(version)
   .option('--debug', 'print underlying git commands to stderr')
   .showHelpAfterError()
   .hook('preAction', () => {

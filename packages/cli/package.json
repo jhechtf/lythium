@@ -13,7 +13,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsdown src/index.ts --format esm --target node24 --out-dir dist",
+    "build": "tsdown",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node ./dist/cli.js",
     "check": "tsc --noEmit",

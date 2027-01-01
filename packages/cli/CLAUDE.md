@@ -17,6 +17,8 @@ cd packages/cli && pnpm link         # (re)link `ly` globally if the command is 
 
 `ly --debug <cmd>` prints every underlying git command to stderr — use it when diagnosing stack/rebase behavior.
 
+`ly --version` prints the version and the commit it was built from, e.g. `0.1.0 (23651b463)`; `-dirty` means the CLI had uncommitted changes. `tsdown.config.ts` bakes the commit in at build time, so Turbo doesn't cache this package's `build` (`turbo.json`).
+
 # Architecture
 
 Built with Commander. Each subcommand is a module under `src/commands/` that calls `program.command(...)` as an import side effect; `src/index.ts` wires them up by importing each one and then calling `program.parse`.
