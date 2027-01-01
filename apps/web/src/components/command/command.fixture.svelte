@@ -3,10 +3,24 @@
 	import { appHotkeys, hotkeyDefaults } from '#lib/hotkeys/appHotkeys.ts';
 	import Command from './command.svelte';
 
-	// Test wrapper: the palette under the app's hotkeys provider, with a fixed platform.
-	let { platform, show = false }: { platform: HotkeyPlatform; show?: boolean } = $props();
+	// Test wrapper: the palette under the app's hotkeys provider, with a fixed
+	// platform. The wrapper owns `show`, as a page does, and reports it back;
+	// `mounted` stands in for entering and leaving the page that owns it.
+	let {
+		platform,
+		show = false,
+		mounted = true,
+	}: { platform: HotkeyPlatform; show?: boolean; mounted?: boolean } = $props();
+
+	let open = $state(false);
+	$effect.pre(() => {
+		open = show;
+	});
 </script>
 
 <HotkeysProvider {appHotkeys} defaultOptions={hotkeyDefaults(platform)}>
-	<Command {show} />
+	{#if mounted}
+		<Command bind:show={open} />
+	{/if}
+	<output data-testid="palette-show">{open}</output>
 </HotkeysProvider>

@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../../../../../app.css';
 import Page from './+page.svelte';
+import PageFixture from './page.fixture.svelte';
 
 const ref = (name: string) => ({ ref: name, sha: 'abc', label: name });
 
@@ -281,6 +282,42 @@ describe('review page', () => {
         .element(page.getByText('No description provided.'))
         .toBeVisible();
     });
+  });
+
+  it('opens the command palette on the Windows shortcut, and stops handling it once left', async () => {
+    const palette = () =>
+      document.querySelector(
+        'dialog[aria-label="Command palette"]',
+      ) as HTMLDialogElement | null;
+    // Whether anything prevented a Ctrl+K keydown's default.
+    const ctrlKPrevented = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'k',
+        code: 'KeyK',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const { unmount } = await render(PageFixture, {
+      platform: 'windows',
+      ...props(8, stack),
+    });
+    expect(palette()?.open).toBe(false);
+    await userEvent.keyboard('{Control>}k{/Control}');
+    await expect.poll(() => palette()?.open).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => palette()?.open).toBe(false);
+    expect(ctrlKPrevented()).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => palette()?.open).toBe(false);
+
+    await unmount();
+    expect(palette()).toBeNull();
+    expect(ctrlKPrevented()).toBe(false);
+    expect(palette()).toBeNull();
   });
 
   it('leaves out the stack for a standalone PR', async () => {

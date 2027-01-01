@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getFormatForDisplay } from '@tanstack/svelte-hotkeys';
   import { untrack } from 'svelte';
+  import Command from '#components/command/command.svelte';
   import DescriptionDrawer from '#components/descriptionDrawer/descriptionDrawer.svelte';
   import DescriptionPreview from '#components/descriptionPreview/descriptionPreview.svelte';
   import DiffStats from '#components/diffStats/diffStats.svelte';
@@ -41,6 +42,8 @@
 
   let infoOpen = $state(true);
   let helpOpen = $state(false);
+  // The command palette's shortcut only works on this page (LYT-129).
+  let paletteOpen = $state(false);
 
   const formatForDisplay = getFormatForDisplay();
   const keys = (id: AppHotkeyId) =>
@@ -249,6 +252,7 @@
     <ShortcutHints {hints} focus={navigator.focus} />
   </div>
   <ShortcutHelp bind:open={helpOpen} {shortcuts} />
+  <Command bind:show={paletteOpen} />
   <ReviewHotkeys
     {navigator}
     onhelp={() => {

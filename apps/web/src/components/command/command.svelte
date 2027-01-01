@@ -6,8 +6,6 @@ export type CommandProps = {
 
 <script lang="ts">
 	import { createHotkey, getFormatForDisplay } from '@tanstack/svelte-hotkeys';
-	import { onMount } from 'svelte';
-	import { on } from 'svelte/events';
 	import CommandPalette, {
 		type CommandPaletteCommand,
 	} from '#components/commandPalette/commandPalette.svelte';
@@ -15,7 +13,7 @@ export type CommandProps = {
 	import { commands } from './command.svelte.js';
 
 	let { show = $bindable(false) }: CommandProps = $props();
-	let dialogEl: HTMLDialogElement;
+	let dialogEl: HTMLDialogElement | undefined = $state();
 
 	const openHotkey = appHotkeys['palette.open'];
 	const formatForDisplay = getFormatForDisplay();
@@ -24,22 +22,14 @@ export type CommandProps = {
 		show = true;
 	});
 
-	onMount(() => {
-		const off = on(dialogEl, 'close', (_e) => {
-      show = false;
-		});
-
-		return () => {
-			off();
-		};
-	});
-
   let search = $state('');
 
+  // The dialog follows `show` both ways; closing it natively (Esc) writes back
+  // through the `close` handler below.
   $effect(() => {
-    if (show && !dialogEl.open) {
-      dialogEl.showModal();
-    }
+    if (!dialogEl) return;
+    if (show && !dialogEl.open) dialogEl.showModal();
+    if (!show && dialogEl.open) dialogEl.close();
   });
 
   const filteredResults: CommandPaletteCommand[] = $derived(
@@ -56,7 +46,13 @@ export type CommandProps = {
   );
 </script>
 
-<dialog bind:this={dialogEl} aria-label="Command palette">
+<dialog
+	bind:this={dialogEl}
+	aria-label="Command palette"
+	onclose={() => {
+		show = false;
+	}}
+>
 	<!-- Only commands are searched and nothing is selectable yet, so only Esc is advertised. -->
 	<CommandPalette
 		bind:query={search}
