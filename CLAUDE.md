@@ -18,6 +18,8 @@ Each package has its own `CLAUDE.md` with architecture and commands specific to 
 - `apps/web/CLAUDE.md`
 - `apps/api/CLAUDE.md`
 
+Each `CLAUDE.md` has an `AGENTS.md` beside it that points other AI tools to it. Keep the instructions in `CLAUDE.md`.
+
 # Monorepo
 
 pnpm + Turborepo. Workspaces: `apps/*`, `packages/*`. Package manager is pinned in the root `package.json` (`packageManager` field) — use that pnpm version.

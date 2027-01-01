@@ -73,6 +73,18 @@ Review-page keys (LYT-126) are bound in `<ReviewHotkeys>` and act through `Revie
 
 Key deps: `lucide-svelte` (icons), `cva` (variant classes), `arktype` (runtime validation), `runed` (Svelte utilities).
 
+# Styling
+
+Use the theme variables for every color, font size, font weight and border radius, in both `<style>` blocks and Tailwind classes. Don't write raw values such as `#21262d`, `font-size: 12px` or `text-[11px]`.
+
+- Colors: the `--color-*-token` variables in `src/app.css`. They already handle light and dark, so components rarely need their own `light-dark()`.
+- Type and shape: Tailwind's `--text-*`, `--font-weight-*` and `--radius-*`.
+- Pick a token by what it is for, not because its value happens to match. If none fits, add one to `src/app.css` named for its purpose.
+- Give component-level variables full names that explain themselves: `--inbox-text-secondary`, not `--i-fg-2`.
+- When a Figma design gives a raw value, map it to the matching token.
+
+`src/lib/hardCodedStyles.spec.ts` fails when a component gains a hard-coded value. Don't raise the counts in `hardCodedStyles.allowed.json` to get past it; lower them when you remove values. In component tests, compare colors with `token()` from `#lib/testing/token.ts`.
+
 # Tests
 
 Vitest, two projects defined in `vite.config.ts`:
