@@ -320,6 +320,75 @@ describe('review page', () => {
     expect(palette()).toBeNull();
   });
 
+  describe('Search & jump button', () => {
+    const palette = () =>
+      document.querySelector(
+        'dialog[aria-label="Command palette"]',
+      ) as HTMLDialogElement;
+    const button = () =>
+      page.getByRole('button', { name: 'Search & jump', exact: true });
+
+    it.each([
+      { platform: 'mac', hint: '⌘K', aria: 'Meta+K', open: '{Meta>}k{/Meta}' },
+      {
+        platform: 'windows',
+        hint: 'Ctrl+K',
+        aria: 'Control+K',
+        open: '{Control>}k{/Control}',
+      },
+    ] as const)(
+      'opens the palette from the top bar with the $platform hint',
+      async ({ platform, hint, aria, open }) => {
+        await render(PageFixture, { platform, ...props(8, stack) });
+        await expect
+          .element(button())
+          .toHaveTextContent(`Search & jump ${hint}`);
+        await expect
+          .element(button())
+          .toHaveAttribute('aria-haspopup', 'dialog');
+        await expect
+          .element(button())
+          .toHaveAttribute('aria-keyshortcuts', aria);
+        // Just before Finish Review, in the title row.
+        const finish = page
+          .getByRole('button', { name: 'Finish Review' })
+          .element();
+        expect(button().element().nextElementSibling?.contains(finish)).toBe(
+          true,
+        );
+        expect(button().element().closest('.top-bar')).not.toBeNull();
+
+        await button().click();
+        await expect.poll(() => palette().open).toBe(true);
+        await expect
+          .element(page.getByRole('combobox', { name: 'Search' }))
+          .toHaveFocus();
+        await userEvent.keyboard('{Escape}');
+        await expect.poll(() => palette().open).toBe(false);
+        await expect.element(button()).toHaveFocus();
+
+        // The shortcut still opens it too.
+        await userEvent.keyboard(open);
+        await expect.poll(() => palette().open).toBe(true);
+        await userEvent.keyboard('{Escape}');
+        await expect.poll(() => palette().open).toBe(false);
+      },
+    );
+
+    it('gives focus back even when the click left it elsewhere', async () => {
+      await render(PageFixture, { platform: 'windows', ...props(8, stack) });
+      const el = button().element() as HTMLButtonElement;
+      (document.activeElement as HTMLElement | null)?.blur();
+      // As in browsers that don't focus a clicked button.
+      el.click();
+      expect(document.activeElement).not.toBe(el);
+      await expect.poll(() => palette().open).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(() => palette().open).toBe(false);
+      await expect.element(button()).toHaveFocus();
+    });
+  });
+
   it('leaves out the stack for a standalone PR', async () => {
     await render(Page, props(7, [stack[0]]));
     await expect.element(page.getByRole('heading', { level: 1 })).toBeVisible();
