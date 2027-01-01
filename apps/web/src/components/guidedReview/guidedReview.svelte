@@ -77,6 +77,7 @@
     orderedGroups,
     unassignedEntries,
   } from '#lib/review/guided.ts';
+  import { keepInPlace } from '#lib/review/keepInPlace.ts';
   import { getReviewNavigator } from '#lib/review/reviewNavigator.svelte.ts';
 
   let {
@@ -229,9 +230,26 @@
     const mark = !reviewed;
     const saved = await review.setReviewed(id, mark);
     if (saved && mark) {
+      // Every card in the group is viewed once the mark is saved. Marking it
+      // not reviewed leaves the cards' own marks alone.
+      for (const e of entriesByGroup.get(id) ?? []) {
+        review.setFileViewed(id, e.key, true);
+      }
       const next = nextGroupToReview(groups, id, review.reviewedIds);
       if (next) await show(next.id);
     }
+  }
+
+  /** The open list, for the Viewed marks of its cards. */
+  const bucket = $derived(group ? group.id : UNASSIGNED);
+
+  /** Ticks or clears one card's Viewed mark, its header staying in place. */
+  function setFileViewed(key: string, next: boolean) {
+    const at = bucket;
+    void keepInPlace(
+      document.getElementById(entryId(key))?.querySelector('summary'),
+      () => review.setFileViewed(at, key, next),
+    );
   }
 
   const truncated = $derived(
@@ -462,12 +480,15 @@
       </header>
 
       <div class="cards">
-        {#each entries as entry (entry.key)}
+        <!-- Keys repeat across groups, so each group gets its own cards. -->
+        {#each entries as entry (`${bucket}:${entry.key}`)}
           <GroupFileCard
             {entry}
             id={entryId(entry.key)}
             threads={threadsByPath.get(entry.path) ?? []}
             showOutdated={firstForPath.get(entry.path) === entry.key}
+            viewed={review.isFileViewed(bucket, entry.key)}
+            onviewedchange={(next) => setFileViewed(entry.key, next)}
             oncomment={canWrite ? (req) => review.addComment(req) : undefined}
             onreply={canWrite ? (id, body) => review.reply(id, body) : undefined}
           />
