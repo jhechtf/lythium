@@ -41,7 +41,7 @@ export type DiffStatsProps = {
     display: inline-flex;
     align-items: flex-start;
     gap: --spacing(2);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-medium);
     font-variant-numeric: tabular-nums;
     line-height: 1;

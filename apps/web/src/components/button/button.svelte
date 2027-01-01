@@ -56,7 +56,7 @@ export type ButtonProps = Omit<HTMLButtonAttributes, 'class' | 'children'> & {
       --bg-color: var(--background-color, var(--color-on-card-token));
       --fg-color: var(--text-color, light-dark(var(--color-white), #0f1115));
       padding: 0.375rem 0.75rem;
-      font-size: 13px;
+      font-size: var(--text-ui);
     }
 
     &.action {

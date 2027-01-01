@@ -173,11 +173,11 @@ export type CommentInputProps = {
     min-width: 0;
   }
 
-  /* Figma's 11px/14px hint is smaller than any text token, so it stays pinned. */
+  /* Figma's 11px/14px hint; the line height stays pinned. */
   .hint {
     min-width: 0;
     color: var(--ci-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-normal);
     line-height: 14px;
   }

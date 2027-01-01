@@ -58,7 +58,7 @@
     border-bottom: 1px solid var(--color-card-border-token);
     background-color: var(--color-card-token);
     color: var(--color-secondary-token);
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   ul {

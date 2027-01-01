@@ -47,13 +47,13 @@ let { viewer }: { viewer: Viewer | null } = $props();
   .account { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--header-text-secondary); }
   .avatar { width: 24px; height: 24px; border-radius: 9999px; flex-shrink: 0; }
   .name {
-    font-size: 13px; font-weight: var(--font-weight-semibold); color: var(--header-text);
+    font-size: var(--text-ui); font-weight: var(--font-weight-semibold); color: var(--header-text);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     &.muted { font-weight: var(--font-weight-normal); color: var(--header-text-secondary); }
   }
   .logout {
     display: inline-flex; align-items: center; gap: 0.375rem;
-    padding: 0.25rem 0.625rem; font-size: 13px; color: var(--header-text-secondary); cursor: pointer;
+    padding: 0.25rem 0.625rem; font-size: var(--text-ui); color: var(--header-text-secondary); cursor: pointer;
     border: 1px solid var(--header-border); border-radius: var(--radius-md); background: transparent;
     &:hover { color: var(--header-text); border-color: var(--header-accent); }
     &:focus-visible { outline: 2px solid var(--header-accent); outline-offset: 2px; }

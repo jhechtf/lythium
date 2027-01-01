@@ -221,7 +221,7 @@
     border-radius: var(--radius-sm);
     background-color: light-dark(var(--color-slate-100), #21262d);
     color: var(--color-muted-token);
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-semibold);
   }
 

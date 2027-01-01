@@ -143,7 +143,7 @@ const markers: Record<DiffLineType, string> = {
     align-self: stretch;
     width: 24px;
     color: var(--diff-line-marker);
-    font-size: 13px;
+    font-size: var(--text-ui);
     /* Figma's "normal" for Geist Mono 13px; pinned so browsers agree on 17px rows. */
     line-height: 17px;
     white-space: pre;
@@ -154,7 +154,7 @@ const markers: Record<DiffLineType, string> = {
     min-width: 0;
     padding: 0 8px 0 4px;
     overflow: clip;
-    font-size: 13px;
+    font-size: var(--text-ui);
     line-height: 17px;
     white-space: pre;
   }

@@ -420,7 +420,7 @@
     border: 1px solid var(--color-card-border-token);
     border-radius: var(--radius-md);
     background-color: var(--color-canvas-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-semibold);
     line-height: normal;
     cursor: pointer;
@@ -479,7 +479,7 @@
     & a {
       margin-left: auto;
       color: var(--link);
-      font-size: 13px;
+      font-size: var(--text-ui);
     }
   }
 
@@ -500,7 +500,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: var(--text-ui);
     white-space: nowrap;
   }
 

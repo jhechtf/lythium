@@ -11,6 +11,17 @@ body {
   margin: 0;
 }
 
+/*
+ * Text sizes Tailwind's scale doesn't have. `static` emits them even when no
+ * utility class uses them, so component `<style>` blocks can always read them.
+ */
+@theme static {
+  /* Most UI text, e.g. buttons, rows and diff lines. */
+  --text-ui: 13px;
+  /* Small labels and key hints, below --text-xs. */
+  --text-2xs: 11px;
+}
+
 @theme {
   --color-surface-token: light-dark(
     var(--color-zinc-500),

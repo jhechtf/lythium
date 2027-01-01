@@ -272,7 +272,7 @@
       margin: 0;
       background-color: transparent !important;
       font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 13px;
+      font-size: var(--text-ui);
       line-height: 17px;
     }
 

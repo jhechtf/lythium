@@ -54,7 +54,7 @@ function toCount(value: number): number {
     gap: 12px;
     color: var(--pi-text);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-normal);
     line-height: normal;
     white-space: nowrap;

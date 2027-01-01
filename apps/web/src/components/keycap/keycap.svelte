@@ -27,7 +27,7 @@
     background-color: var(--color-palette-inset-token);
     color: var(--color-muted-token);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 10px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-normal);
     line-height: normal;
     white-space: nowrap;
