@@ -45,8 +45,8 @@ function toCount(value: number): number {
 
 <style>
   .progress-indicator {
-    --pi-text: light-dark(#475569, #8b949e);
-    --pi-track: light-dark(#e2e8f0, #21262d);
+    --pi-text: var(--color-muted-token);
+    --pi-track: var(--color-card-border-token);
     --pi-fill: #22c55e;
 
     display: inline-flex;
@@ -55,7 +55,7 @@ function toCount(value: number): number {
     color: var(--pi-text);
     font-family: Geist, ui-sans-serif, system-ui, sans-serif;
     font-size: 13px;
-    font-weight: 400;
+    font-weight: var(--font-weight-normal);
     line-height: normal;
     white-space: nowrap;
   }

@@ -287,7 +287,7 @@
       position: relative;
       min-height: 17px;
       padding: 0 8px 0 104px;
-      background-color: light-dark(#ffffff, #161b22);
+      background-color: var(--color-thread-token);
       white-space: pre;
     }
 
@@ -303,7 +303,7 @@
       position: absolute;
       left: 76px;
       width: 24px;
-      color: light-dark(#475569, #8b949e);
+      color: var(--color-muted-token);
       text-align: center;
       content: '';
     }
@@ -325,8 +325,8 @@
       width: 76px;
       padding: 0 8px;
       background-color: light-dark(#f1f5f9, #0f1115);
-      color: light-dark(#94a3b8, #484f58);
-      font-size: 12px;
+      color: var(--color-subdued-token);
+      font-size: var(--text-xs);
       user-select: none;
     }
 

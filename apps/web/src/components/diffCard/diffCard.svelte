@@ -260,9 +260,9 @@
     /* Keeps the title's z-index inside the card. */
     isolation: isolate;
     overflow: clip;
-    border: 1px solid light-dark(#e2e8f0, #21262d);
-    border-radius: 12px;
-    background-color: light-dark(#ffffff, #1a1d24);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-xl);
+    background-color: var(--color-card-token);
     /* Room above the card when jumping to it from the file tree. */
     scroll-margin-top: calc(var(--sticky-offset, 0px) + 16px);
   }
@@ -280,9 +280,9 @@
     }
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
-      border-radius: 12px;
+      border-radius: var(--radius-xl);
     }
   }
 
@@ -314,7 +314,7 @@
     container-type: inline-size;
 
     &:focus-visible {
-      outline: 2px solid light-dark(#2563eb, #1f6feb);
+      outline: 2px solid var(--color-focus-token);
       outline-offset: -2px;
     }
   }
@@ -327,10 +327,10 @@
 
   .hunk {
     padding: 2px 8px 2px 104px;
-    background-color: light-dark(#f8fafc, #0f1115);
-    color: light-dark(#64748b, #8b949e);
+    background-color: var(--color-canvas-token);
+    color: var(--color-hunk-token);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 17px;
     white-space: pre;
   }
@@ -365,7 +365,7 @@
 
   .note {
     padding: 12px 16px;
-    color: light-dark(#475569, #8b949e);
+    color: var(--color-muted-token);
     font-size: 13px;
     overflow-wrap: anywhere;
   }

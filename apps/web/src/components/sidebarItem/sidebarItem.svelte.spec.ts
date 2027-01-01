@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { token } from '#lib/testing/token.ts';
 import SidebarItem from './sidebarItem.svelte';
 
 const statuses = ['reviewed', 'current', 'pending'] as const;
@@ -75,8 +76,8 @@ describe('SidebarItem', () => {
     ) as HTMLElement;
     const l = getComputedStyle(light);
     expect(l.backgroundColor).toBe('rgb(239, 246, 255)');
-    expect(l.borderTopColor).toBe('rgb(226, 232, 240)');
-    expect(l.color).toBe('rgb(37, 99, 235)');
+    expect(l.borderTopColor).toBe(token('light', '--color-card-border-token'));
+    expect(l.color).toBe(token('light', '--color-link-token'));
     expect(l.borderRadius).toBe('8px');
 
     const dark = document.querySelector(
@@ -84,7 +85,7 @@ describe('SidebarItem', () => {
     ) as HTMLElement;
     const d = getComputedStyle(dark);
     expect(d.backgroundColor).toBe('rgb(31, 41, 55)');
-    expect(d.color).toBe('rgb(88, 166, 255)');
+    expect(d.color).toBe(token('dark', '--color-link-token'));
     const badge = dark.querySelector('.badge') as HTMLElement;
     expect(getComputedStyle(badge).backgroundColor).toBe('rgb(33, 136, 255)');
   });

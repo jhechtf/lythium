@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { token } from '#lib/testing/token.ts';
 import ProgressIndicator from './progressIndicator.svelte';
 
 const themes = ['light', 'dark'] as const;
@@ -132,13 +133,13 @@ describe('ProgressIndicator', () => {
       };
     };
     expect(colors(light)).toEqual({
-      text: 'rgb(71, 85, 105)',
-      track: 'rgb(226, 232, 240)',
+      text: token('light', '--color-muted-token'),
+      track: token('light', '--color-card-border-token'),
       fill: 'rgb(34, 197, 94)',
     });
     expect(colors(dark)).toEqual({
-      text: 'rgb(139, 148, 158)',
-      track: 'rgb(33, 38, 45)',
+      text: token('dark', '--color-muted-token'),
+      track: token('dark', '--color-card-border-token'),
       fill: 'rgb(34, 197, 94)',
     });
   });

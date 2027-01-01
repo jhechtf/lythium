@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { token } from '#lib/testing/token.ts';
 import CommentInput, { COMMENT_INPUT_PLACEHOLDER } from './commentInput.svelte';
 
 type Scheme = 'light' | 'dark';
@@ -31,17 +32,6 @@ function parts(root: HTMLElement) {
     hint: q('.hint'),
     button: q<HTMLButtonElement>('button'),
   };
-}
-
-/** Computed value of a color token under the given scheme, for comparing against the component. */
-function token(scheme: Scheme, name: string) {
-  const probe = document.createElement('span');
-  probe.style.colorScheme = scheme;
-  probe.style.color = `var(${name})`;
-  document.body.append(probe);
-  const color = getComputedStyle(probe).color;
-  probe.remove();
-  return color;
 }
 
 describe('CommentInput', () => {
@@ -171,7 +161,6 @@ describe('CommentInput', () => {
       null,
       '--color-slate-900',
       '--color-slate-500',
-      'rgb(15, 23, 42)',
       'rgb(255, 255, 255)',
     ],
     [
@@ -180,12 +169,11 @@ describe('CommentInput', () => {
       '--color-zinc-800',
       '--color-slate-300',
       '--color-zinc-400',
-      'rgb(201, 209, 217)',
       'rgb(15, 17, 21)',
     ],
   ] as const)(
     'applies the %s color tokens',
-    async (scheme, bg, border, text, muted, buttonBg, buttonFg) => {
+    async (scheme, bg, border, text, muted, buttonFg) => {
       // The shared theme tokens keep the palette values the composer used before.
       expect(token(scheme, '--color-inset-token')).toBe(token(scheme, bg));
       expect(token(scheme, '--color-inset-border-token')).toBe(
@@ -205,7 +193,9 @@ describe('CommentInput', () => {
         token(scheme, muted),
       );
       expect(getComputedStyle(hint).color).toBe(token(scheme, muted));
-      expect(getComputedStyle(button).backgroundColor).toBe(buttonBg);
+      expect(getComputedStyle(button).backgroundColor).toBe(
+        token(scheme, '--color-on-card-token'),
+      );
       expect(getComputedStyle(button).color).toBe(buttonFg);
     },
   );

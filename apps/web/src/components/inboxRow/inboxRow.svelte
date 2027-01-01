@@ -92,7 +92,7 @@ export type InboxRowProps = {
   }
   .ref {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--i-fg-2);
     .hot & { color: var(--i-changes-fg); }
   }
@@ -130,7 +130,7 @@ export type InboxRowProps = {
   .changes :global(.deletions) { color: light-dark(var(--color-red-700), #f87171); }
   .age {
     text-align: right;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--i-fg-3);
     .hot & { color: var(--i-changes-fg); font-weight: var(--font-weight-semibold); }
   }

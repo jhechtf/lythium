@@ -355,10 +355,10 @@
   @reference "#app.css";
 
   .page {
-    --border: light-dark(#e2e8f0, #21262d);
-    --muted: light-dark(#475569, #8b949e);
-    --text: light-dark(#0f172a, #c9d1d9);
-    --link: light-dark(#2563eb, #58a6ff);
+    --border: var(--color-card-border-token);
+    --muted: var(--color-muted-token);
+    --text: var(--color-on-card-token);
+    --link: var(--color-link-token);
 
     display: flex;
     flex: 1 1 0;
@@ -407,7 +407,7 @@
     min-height: 64px;
     padding: 8px 24px;
     border-bottom: 1px solid var(--border);
-    background-color: light-dark(#ffffff, #1a1d24);
+    background-color: var(--color-card-token);
     color: var(--text);
 
     & a {
@@ -425,7 +425,7 @@
 
   h1 {
     min-width: 0;
-    font-size: 16px;
+    font-size: var(--text-base);
     font-weight: var(--font-weight-bold);
     overflow-wrap: anywhere;
   }
@@ -445,7 +445,7 @@
     border-bottom: 1px solid var(--border);
     background-color: light-dark(#f8fafc, #161b22);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
 
     & ol {
       display: flex;

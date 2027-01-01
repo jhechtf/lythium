@@ -206,7 +206,7 @@
     margin: 0;
     padding: --spacing(2) 0;
     overflow: auto;
-    background-color: light-dark(#ffffff, #161b22);
+    background-color: var(--color-thread-token);
     color: light-dark(#24292f, #c9d1d9);
     font-family: 'Geist Mono', var(--font-mono);
     font-size: var(--text-xs);

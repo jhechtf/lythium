@@ -72,9 +72,9 @@ const markers: Record<DiffLineType, string> = {
 
   /* Keep the row colors in step with `rowPalette` in #lib/highlight/palette.ts. */
   .diff-line {
-    --diff-line-bg: light-dark(#ffffff, #161b22);
+    --diff-line-bg: var(--color-thread-token);
     --diff-line-fg: light-dark(#24292f, #c9d1d9);
-    --diff-line-marker: light-dark(#475569, #8b949e);
+    --diff-line-marker: var(--color-muted-token);
 
     display: flex;
     align-items: center;
@@ -114,8 +114,8 @@ const markers: Record<DiffLineType, string> = {
     overflow: clip;
     border: 1px solid light-dark(#f1f5f9, #21262d);
     background-color: light-dark(#f1f5f9, #0f1115);
-    color: light-dark(#94a3b8, #484f58);
-    font-size: 12px;
+    color: var(--color-subdued-token);
+    font-size: var(--text-xs);
     /* 17px row minus the 1px top/bottom border, so the gutter never grows the row. */
     line-height: 15px;
 
