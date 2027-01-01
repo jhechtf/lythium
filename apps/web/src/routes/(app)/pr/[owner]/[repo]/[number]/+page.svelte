@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { getFormatForDisplay } from '@tanstack/svelte-hotkeys';
+  import {
+    getFormatForAria,
+    getFormatForDisplay,
+  } from '@tanstack/svelte-hotkeys';
+  import { SearchIcon } from 'lucide-svelte';
   import { untrack } from 'svelte';
   import Command from '#components/command/command.svelte';
   import DescriptionDrawer from '#components/descriptionDrawer/descriptionDrawer.svelte';
@@ -46,8 +50,22 @@
   let paletteOpen = $state(false);
 
   const formatForDisplay = getFormatForDisplay();
+  const formatForAria = getFormatForAria();
   const keys = (id: AppHotkeyId) =>
     formatForDisplay(appHotkeys[id].defaultHotkey);
+
+  // Not every browser focuses a clicked button, so remember what to go back to
+  // once the palette closes, however it closes.
+  let paletteOpener: HTMLElement | null = null;
+  function openPalette(event: MouseEvent & { currentTarget: HTMLElement }) {
+    paletteOpener = event.currentTarget;
+    paletteOpen = true;
+  }
+  $effect(() => {
+    if (paletteOpen || !paletteOpener) return;
+    paletteOpener.focus({ preventScroll: true });
+    paletteOpener = null;
+  });
   const hints: ShortcutHint[] = $derived([
     {
       keys: `${keys('review.nextFile')} / ${keys('review.previousFile')}`,
@@ -242,6 +260,20 @@
         {#if groupProgress}
           <ProgressIndicator {...groupProgress} />
         {/if}
+        <!-- Figma "Command search" (node 98:5284). -->
+        <button
+          type="button"
+          class="custom search-jump"
+          aria-haspopup="dialog"
+          aria-keyshortcuts={formatForAria(
+            appHotkeys['palette.open'].defaultHotkey,
+          )}
+          onclick={openPalette}
+        >
+          <SearchIcon size={12} aria-hidden="true" />
+          Search &amp; jump
+          <kbd aria-hidden="true">{keys('palette.open')}</kbd>
+        </button>
         <FinishReview
           {pendingCount}
           onsubmit={(req) => review.finish(req)}
@@ -396,6 +428,36 @@
     &:focus-visible {
       outline: 2px solid var(--color-focus-token);
       outline-offset: 2px;
+    }
+  }
+
+  .search-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: --spacing(1.5);
+    padding: --spacing(1.5);
+    border: 1px solid var(--color-card-border-token);
+    border-radius: var(--radius-md);
+    background-color: var(--color-palette-token);
+    color: var(--color-secondary-token);
+    font-size: var(--text-xs);
+    line-height: normal;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      background-color: var(--color-selected-token);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: 2px;
+    }
+
+    & kbd {
+      color: var(--color-muted-token);
+      font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
     }
   }
 
