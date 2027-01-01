@@ -1,8 +1,13 @@
-import type { PRChecksResponse, PRDetailsResponse } from '@lythium/api/types';
+import type {
+  PRChecksResponse,
+  PRDetailsResponse,
+  StackSummaryResponse,
+} from '@lythium/api/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
+import { stackSummary } from '../stackSection/stackSection.testdata.ts';
 import PrInfoPanel from './prInfoPanel.svelte';
 
 const ref = (name: string) => ({ ref: name, sha: 'abc', label: name });
@@ -57,11 +62,16 @@ const checks: PRChecksResponse = {
 const show = (
   pr: PRDetailsResponse | null = details,
   ci: PRChecksResponse | null = checks,
+  stack: StackSummaryResponse | null = stackSummary([8], 8),
 ) =>
   render(PrInfoPanel, {
     details: Promise.resolve(pr),
     checks: Promise.resolve(ci),
+    stack: Promise.resolve(stack),
+    stackHref,
   });
+
+const stackHref = (n: number) => `/pr/acme/web/${n}`;
 
 const text = (value: string) => page.getByText(value, { exact: true });
 
@@ -76,7 +86,12 @@ function deferred<T>() {
 const pending = () => {
   const pr = deferred<PRDetailsResponse | null>();
   const ci = deferred<PRChecksResponse | null>();
-  render(PrInfoPanel, { details: pr.promise, checks: ci.promise });
+  render(PrInfoPanel, {
+    details: pr.promise,
+    checks: ci.promise,
+    stack: Promise.resolve(stackSummary([8], 8)),
+    stackHref,
+  });
   return { pr, ci };
 };
 
@@ -173,6 +188,8 @@ describe('PrInfoPanel', () => {
     const screen = await render(PrInfoPanel, {
       details: Promise.resolve(details),
       checks: Promise.resolve(checks),
+      stack: Promise.resolve(stackSummary([8], 8)),
+      stackHref,
       open: false,
       shortcut: 'Shift+I',
       keyshortcuts: 'Shift+I',
@@ -190,6 +207,32 @@ describe('PrInfoPanel', () => {
     await expect
       .element(collapse.getByText('Shift+I', { exact: true }))
       .toBeVisible();
+  });
+
+  it('lists the stack between the summary and the merge status', async () => {
+    await show(details, checks, stackSummary([7, 8, 9], 8));
+    await expect
+      .element(page.getByRole('link', { name: /^#9 / }))
+      .toHaveAttribute('href', '/pr/acme/web/9');
+    const headings = page.getByRole('heading').elements();
+    expect(headings.slice(0, 3).map((h) => h.textContent?.trim())).toEqual([
+      'PR summary',
+      'Stack',
+      'Merge',
+    ]);
+  });
+
+  it('has no stack section for a PR that stands alone', async () => {
+    await show();
+    await expect.element(text('hubot')).toBeVisible();
+    await expect.element(text('Stack')).not.toBeInTheDocument();
+  });
+
+  it('still shows the rest when the stack fails to load', async () => {
+    await show(details, checks, null);
+    await expect.element(text('Stack could not be loaded.')).toBeVisible();
+    await expect.element(text('hubot')).toBeVisible();
+    await expect.element(text('CI failed')).toBeVisible();
   });
 
   it('collapses and expands', async () => {

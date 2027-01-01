@@ -2,6 +2,7 @@
   import type {
     PRChecksResponse,
     PRDetailsResponse,
+    StackSummaryResponse,
   } from '@lythium/api/types';
 
   export type PrInfoPanelProps = {
@@ -9,6 +10,12 @@
     details: Promise<PRDetailsResponse | null>;
     /** Resolves to null when it couldn't be loaded; must not reject. */
     checks: Promise<PRChecksResponse | null>;
+    /** Resolves to null when it couldn't be loaded; must not reject. */
+    stack: Promise<StackSummaryResponse | null>;
+    /** The review page of a PR in the stack. */
+    stackHref: (number: number) => string;
+    /** Whether the stack section is expanded. Defaults to open. */
+    stackOpen?: boolean;
     /** Whether the panel is expanded. Defaults to open. */
     open?: boolean;
     /** Label of the shortcut that toggles the panel, shown on its toggle. */
@@ -22,6 +29,7 @@
   import { PanelRightCloseIcon, PanelRightOpenIcon } from 'lucide-svelte';
   import Keycap from '#components/keycap/keycap.svelte';
   import Skeleton from '#components/skeleton/skeleton.svelte';
+  import StackSection from '#components/stackSection/stackSection.svelte';
   import {
     CHECK_STATES,
     CI_STATES,
@@ -34,6 +42,9 @@
   let {
     details,
     checks,
+    stack,
+    stackHref,
+    stackOpen = $bindable(true),
     open = $bindable(true),
     shortcut,
     keyshortcuts,
@@ -91,6 +102,36 @@
         </div>
         <Skeleton class="h-3 w-3/4" />
       </section>
+    {:then pr}
+      {#if pr}
+        <section>
+          <div class="heading">
+            <h2>PR summary</h2>
+            <span class={['chip', PR_STATES[pr.state].tone]}>
+              {PR_STATES[pr.state].text}
+            </span>
+          </div>
+          <p class="branches">
+            <code>{pr.head.ref}</code>
+            →
+            <code>{pr.base.ref}</code>
+          </p>
+        </section>
+      {:else}
+        <section><p>PR info could not be loaded.</p></section>
+      {/if}
+    {/await}
+
+    <!-- No placeholder while it loads: most PRs aren't in a stack. -->
+    {#await stack then summary}
+      {#if !summary}
+        <section><p>Stack could not be loaded.</p></section>
+      {:else if summary.size > 1 || summary.truncated}
+        <StackSection {summary} href={stackHref} bind:open={stackOpen} />
+      {/if}
+    {/await}
+
+    {#await details}
       <section class="loading" aria-hidden="true">
         <h2>Merge</h2>
         <Skeleton class="h-3 w-28" />
@@ -113,20 +154,6 @@
       </section>
     {:then pr}
       {#if pr}
-        <section>
-          <div class="heading">
-            <h2>PR summary</h2>
-            <span class={['chip', PR_STATES[pr.state].tone]}>
-              {PR_STATES[pr.state].text}
-            </span>
-          </div>
-          <p class="branches">
-            <code>{pr.head.ref}</code>
-            →
-            <code>{pr.base.ref}</code>
-          </p>
-        </section>
-
         <section>
           <h2>Merge</h2>
           {#if pr.state === 'merged'}
@@ -172,8 +199,6 @@
             <dd><code>{pr.latest_commit?.short_sha ?? 'Unknown'}</code></dd>
           </dl>
         </section>
-      {:else}
-        <section><p>PR info could not be loaded.</p></section>
       {/if}
     {/await}
 

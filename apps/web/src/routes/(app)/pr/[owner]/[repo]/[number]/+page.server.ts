@@ -3,6 +3,7 @@ import type {
   PRDetailsResponse,
   ReviewProgressResponse,
   StackDiffResponse,
+  StackSummaryResponse,
 } from '@lythium/api/types';
 import { error } from '@sveltejs/kit';
 import { parseStackParam } from '#lib/review/stackNav.ts';
@@ -34,6 +35,8 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
 
   const details = optional<PRDetailsResponse>('');
   const checks = optional<PRChecksResponse>('/checks');
+  // The whole stack; `/diff` only walks down to the PRs below this one.
+  const stackSummary = optional<StackSummaryResponse>('/stack');
   // The reviewer's Viewed marks, read once so viewed files start collapsed.
   // Without them the diff still loads, just without marks.
   const progress = optional<ReviewProgressResponse>('/progress');
@@ -71,6 +74,7 @@ export const load: PageServerLoad = async ({ params, cookies, url, fetch }) => {
     submittedStack: parseStackParam(url.searchParams.get('stack'), current),
     details,
     checks,
+    stackSummary,
     progress: viewedMarks(await progress),
   };
 };

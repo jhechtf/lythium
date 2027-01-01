@@ -45,6 +45,7 @@
   });
 
   let infoOpen = $state(true);
+  let stackOpen = $state(true);
   let helpOpen = $state(false);
   // The command palette's shortcut only works on this page (LYT-129).
   let paletteOpen = $state(false);
@@ -375,6 +376,9 @@
       <PrInfoPanel
         details={data.details}
         checks={data.checks}
+        stack={data.stackSummary}
+        stackHref={href}
+        bind:stackOpen
         bind:open={infoOpen}
         shortcut={keys('review.togglePrInfo')}
         keyshortcuts={appHotkeys['review.togglePrInfo'].defaultHotkey}
