@@ -457,7 +457,7 @@
     & kbd {
       color: var(--color-muted-token);
       font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
+      font-size: var(--text-xs);
     }
   }
 
