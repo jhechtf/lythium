@@ -781,7 +781,7 @@
     border-radius: var(--radius-sm);
     background: none;
     color: inherit;
-    font-size: calc(var(--text-sm) - 1px);
+    font-size: var(--text-sm);
     line-height: normal;
     text-align: left;
     cursor: pointer;
