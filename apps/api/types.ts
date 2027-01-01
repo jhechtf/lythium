@@ -172,6 +172,63 @@ export interface PRDetailsResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Stack summary (LYT-54)
+// ---------------------------------------------------------------------------
+
+/**
+ * A PR's reviews as one state: `changes_requested` if anyone asks for changes,
+ * else `in_review` if a requested review is pending, else `approved` if anyone
+ * approved, else `none`.
+ */
+export type StackReviewState = ReviewerState | 'none';
+
+/** Where a PR sits relative to the selected one: below, itself, or above. */
+export type StackRole = 'base' | 'selected' | 'child';
+
+export interface StackSummaryPR {
+  number: number;
+  title: string;
+  html_url: string;
+  state: PRState;
+  review_state: StackReviewState;
+  /** `unknown` also when the token may not read checks. */
+  checks_state: OverallCheckState;
+  additions: number;
+  deletions: number;
+  /** Branch names: the PR's own, and the one it merges into. */
+  head_ref: string;
+  base_ref: string;
+  role: StackRole;
+  /**
+   * The PR in `stack` this one is based on; null for the first. Stacks can
+   * fork, so this is not always the previous entry.
+   */
+  parent: number | null;
+}
+
+export interface StackSummaryResponse {
+  /**
+   * The open PRs below the selected one, the selected one, then everything
+   * stacked on it, parents always before their children. Where the stack
+   * forks above the selected PR every branch is included; branches off the
+   * PRs below it are not.
+   */
+  stack: StackSummaryPR[];
+  /** The selected PR's 1-based place from the bottom ("3 of 5"). */
+  position: number;
+  size: number;
+  /** The stack is longer than the API reads; some PRs are missing. */
+  truncated: boolean;
+  /**
+   * The parent PR that blocks merging the selected one. It may be missing
+   * from `stack`, which only lists open PRs (e.g. a parent closed unmerged).
+   */
+  blocking_parent: number | null;
+  /** Merge status of the selected PR, as in `PRDetailsResponse`. */
+  merge: MergeStatus;
+}
+
+// ---------------------------------------------------------------------------
 // Submitting a review (LYT-57)
 // ---------------------------------------------------------------------------
 

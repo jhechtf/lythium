@@ -1,4 +1,9 @@
-import type { GithubRepoRef } from './stack-parent.ts';
+import { type FetchResult, githubFetchAll } from './github.ts';
+import {
+  type GithubRepoRef,
+  type ParentResolution,
+  resolveParent,
+} from './stack-parent.ts';
 import type {
   MergeBlocker,
   MergeStatus,
@@ -211,6 +216,57 @@ export function reviewersOf(
     ...(pr.requested_teams ?? []).map((t) => `team:${t.slug}`),
   ];
   return mapReviewers(reviews, requested);
+}
+
+/**
+ * What `computeMergeStatus` needs beyond the PR itself, for routes that only
+ * report it. Reviews are required. Checks and the parent degrade to null: a
+ * token without checks access shouldn't make the PR unreadable. The merge
+ * route does its own, stricter lookups.
+ */
+export async function fetchMergeInputs(
+  pr: GithubPRFull,
+  token: string,
+  base: string,
+  owner: string,
+): Promise<
+  | {
+      ok: true;
+      reviews: GithubReview[];
+      checks: GithubCheckRun[] | null;
+      parent: ParentResolution | null;
+    }
+  | { ok: false; result: FetchResult }
+> {
+  // Optional lookups must never fail the request, even on network errors.
+  const optional = <T>(p: Promise<T>) => p.catch(() => null);
+
+  const [reviews, checks, parent] = await Promise.all([
+    githubFetchAll<GithubReview>(
+      `${base}/pulls/${pr.number}/reviews`,
+      token,
+      (d) => (Array.isArray(d) ? d : []),
+    ),
+    optional(
+      githubFetchAll<GithubCheckRun>(
+        `${base}/commits/${pr.head.sha}/check-runs`,
+        token,
+        (d) => (d as { check_runs?: GithubCheckRun[] }).check_runs ?? [],
+      ),
+    ),
+    // Same parent source as the merge route; a failed lookup degrades to "no
+    // parent" here (`parentForDetails`), never there.
+    pr.state === 'open'
+      ? optional(resolveParent(pr, token, base, owner))
+      : null,
+  ]);
+  if (!reviews.ok) return { ok: false, result: reviews.result };
+  return {
+    ok: true,
+    reviews: reviews.items,
+    checks: checks?.ok ? checks.items : null,
+    parent,
+  };
 }
 
 export function buildPRDetails(input: {

@@ -26,6 +26,7 @@ Endpoints:
 ```
 GET /repos/:source/:owner/:repo/pr/:pr_number/diff
 GET /repos/:source/:owner/:repo/pr/:pr_number        # PR details (with GitHub's rendered `body_html`) + merge status (pr-details.ts)
+GET /repos/:source/:owner/:repo/pr/:pr_number/stack  # the stack around a PR, no diffs (stack-summary.ts)
 GET /repos/:source/:owner/:repo/pr/:pr_number/checks # CI state, counts and per-check detail (checks.ts)
 POST /repos/:source/:owner/:repo/pr/:pr_number/reviews # submit a review (pr-review.ts)
 GET    /repos/:source/:owner/:repo/pr/:pr_number/review-comments              # threads by file/line (pr-comments.ts)
@@ -57,7 +58,7 @@ POST   /repos/:source/:owner/:repo/pr/:pr_number/groups/generate  # AI preview (
 
 - **Params**: every route goes through `repoParams(c)`. `owner`/`repo` must be GitHub names (`[A-Za-z0-9._-]`, not `.`/`..`) and are URL-encoded; `pr_number` must be a positive integer. Anything else → 400 before any GitHub call. Hono decodes params, so without this `..%2F` would let a request reach any GitHub endpoint with the caller's token.
 - **Auth**: the caller's GitHub token is passed through as `Authorization: Bearer <token>`. The service has **no** credentials of its own — every GitHub call uses the caller's token. Missing/malformed header → 401.
-- **Stack reconstruction**: starting from the requested PR, walk *up* the stack by treating each PR's `base.ref` as the head of its parent PR and searching open PRs for it. Stops when no parent PR is found or at `MAX_STACK_DEPTH` (20). The `prs` array is kept bottom-to-top (`unshift` parents).
+- **Stack reconstruction**: starting from the requested PR, walk *up* the stack by treating each PR's `base.ref` as the head of its parent PR and searching open PRs for it. Stops when no parent PR is found, a lookup fails, a PR repeats, or at `MAX_STACK_DEPTH` (20). `walkParents` in `stack-walk.ts` does this for the diff and stack summary routes; results are bottom-to-top.
 - **Per-PR diff**: for each PR, `GET /repos/{owner}/{repo}/compare/{base.sha}...{head.sha}`; a failed compare yields an empty diff entry rather than failing the whole response.
 - **Response**: `StackDiffResponse` (`{ stack: StackItem[] }`), bottom-to-top.
 - **GitHub calls** go through `github.ts`: `githubFetch` (caller's token, 10s timeout, never throws) and `upstreamError`. Error mapping: upstream 401 → 401, 404 → 404, 429 → 429 (with `Retry-After`), timeout → 504, anything else (including network errors) → 502. A 403 is a rate limit (→ 429) only when GitHub marks it as one (`x-ratelimit-remaining: 0` or `Retry-After`); otherwise it's a missing permission and stays 403, so polling clients don't retry forever.
@@ -118,6 +119,19 @@ Guided review needs state GitHub doesn't hold: review groups, which groups a rev
 - **Cost and abuse limits** (`clustering/limits.ts`, in memory per instance): only callers who could accept the preview (PR author or push access) may generate. Limits count **model calls**, not generations: a generation is charged one per chunk plus the merge (`modelCalls`, from the same chunks `generateGroups` then sends), and an empty PR isn't charged. A cost above a whole limit is refused, never clamped to it. Each GitHub user gets 40 per 10 minutes (`GENERATE_RATE`, 429 with `Retry-After`); cache hits and `directory` don't count. Each instance also has a global budget across all users, 300 per hour by default (`GLOBAL_MODEL_RATE`, `CLUSTER_MAX_CALLS_PER_HOUR`, positive integers only; anything else uses the default), because anyone can open a PR in their own repo and accounts are free; once it's spent, generation returns the directory fallback with `fallbackReason: 'rate_limited'`. The user limit is checked first, so a 429 doesn't spend the global budget. Previews are cached for 1h by PR, head sha, base sha (`ResolvedPR.baseSha`; retargeting a PR changes its files without a new head), strategy and granularity (`PREVIEW_CACHE`, 500 entries); `regenerate: true` skips the cache. The route resolves the PR without its files and checks the cache first, so a hit costs no `GET /pulls/{n}/files` calls; on a miss `filesAtHead` fetches them and re-reads the head (409 if it moved). The cache holds the promise, so identical requests in flight share one model call. Fallback results aren't cached, so the next request retries the model; a generation only evicts the cache entry if it still holds its own promise, so an older fallback can't drop a newer `regenerate` result. With several API instances each has its own limits and cache; move them to a shared store if that matters.
 - **Untrusted input**: PR titles, descriptions and patches go in the user turn inside `<pr>`/`<files>` tags with `<` and `"` escaped, and the system prompt marks them as data. The output can only be a grouping of known ids, so injected text can at worst produce a poor grouping.
 - `resolvePR` also returns the PR's `title` and `body` (same GitHub response) for the model's context.
+
+# Stack summary (LYT-54)
+
+`GET …/stack` returns `StackSummaryResponse`: the open PRs below the selected one, itself, then every descendant. No diffs, no database.
+
+- **Forks**: `ly` stacks can fork, so descendants are a tree, listed breadth first like the `ly submit` footer, siblings oldest first. Each PR carries `parent`. `position` counts from the bottom, `size` is every listed PR. Other branches off the PRs *below* the selected one aren't listed.
+- **Children** (`walkChildren`): open PRs whose base is the PR's head branch. Skipped when the head is in another repository or is the default branch; otherwise a fork's PR from its own `main` would claim every PR targeting `main`.
+- **Trunk**: the summary passes `trunk` (the default branch) to `walkParents`, matching `resolveParent`. The diff route doesn't, so an open PR *from* the default branch (e.g. `main` → `production`) still counts as a parent there.
+- **Requests**: at most 20 PRs in total (`MAX_STACK_DEPTH`; `truncated: true` only when a PR was actually left out), each looked up once per direction at most. Review state, check state and line counts come from one GraphQL call with an aliased field per PR; never add per-PR REST reads (Workers subrequest cap).
+- **Review state** needs every PR's full review and review-request lists: one GitHub left out (a partial read) or past 100 entries fails the request (502) rather than guess `none` or `approved`.
+- **Check state** is GitHub's `statusCheckRollup`, so it can differ in edge cases from `…/checks`, which classifies each run itself. No rollup is `none`, or `unknown` when GitHub also reported errors.
+- **Merge status** of the selected PR uses `fetchMergeInputs` and `computeMergeStatus`, shared with the details route, so both give the same answer.
+- **Failures**: a failed stack lookup fails the request (the diff route shows what it found instead), so a size is never silently wrong.
 
 # Submitting a review (LYT-57)
 
