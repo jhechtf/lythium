@@ -88,7 +88,7 @@
 
     & :global(:is(code, pre, kbd)) {
       font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 13px;
+      font-size: var(--text-ui);
     }
 
     & :global(pre) {

@@ -217,7 +217,7 @@
     background-color: var(--color-palette-token);
     box-shadow: 0 --spacing(4) --spacing(10) rgb(0 0 0 / 0.5);
     color: var(--color-muted-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     line-height: normal;
     text-align: left;
   }
@@ -274,7 +274,7 @@
 
   .command-palette__label {
     padding: --spacing(1) --spacing(4);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-bold);
     letter-spacing: 1.2px;
     text-transform: uppercase;
@@ -325,7 +325,7 @@
   }
 
   .command-palette__description {
-    font-size: 11px;
+    font-size: var(--text-2xs);
     color: var(--color-secondary-token);
   }
 
@@ -361,13 +361,13 @@
   .command-palette__chip {
     padding: --spacing(0.5) --spacing(1.5);
     border-radius: var(--radius-sm);
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   .command-palette__key {
     padding: --spacing(0.5) 5px;
     border-radius: 3px;
-    font-size: 10px;
+    font-size: var(--text-2xs);
   }
 
   .command-palette__empty {
@@ -382,7 +382,7 @@
     padding: --spacing(2) --spacing(4);
     border-top: 1px solid var(--color-card-border-token);
     background-color: var(--color-palette-inset-token);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     color: var(--color-secondary-token);
   }
 

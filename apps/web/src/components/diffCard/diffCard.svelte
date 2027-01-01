@@ -366,7 +366,7 @@
   .note {
     padding: 12px 16px;
     color: var(--color-muted-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     overflow-wrap: anywhere;
   }
 </style>

@@ -69,7 +69,7 @@ function splitPath(path: string): [dir: string, base: string] {
     border-radius: var(--radius-lg);
     background-color: light-dark(#f8fafc, #161b22);
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 13px;
+    font-size: var(--text-ui);
     /* Figma's "normal" for Geist Mono 13px; pinned so the header is 43px tall. */
     line-height: 17px;
   }

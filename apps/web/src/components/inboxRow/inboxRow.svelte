@@ -67,7 +67,7 @@ export type InboxRowProps = {
     background: var(--inbox-surface-background);
     border-bottom: 1px solid var(--inbox-border);
     border-left: 2px solid transparent;
-    font-size: 13px;
+    font-size: var(--text-ui);
     color: var(--inbox-text-secondary);
     &:last-child { border-bottom: 0; }
     &.hot { border-left-color: var(--inbox-row-changes-requested-marker); }
@@ -116,7 +116,7 @@ export type InboxRowProps = {
     padding: --spacing(1) --spacing(2);
     border: 1px solid var(--inbox-status-open-border);
     border-radius: var(--radius-sm);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     &::before { content: ''; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; }
   }
   .row :global(.status-badge.approved) { --background-color: var(--inbox-status-approved-background); --text-color: var(--inbox-status-approved-text); border-color: var(--inbox-status-approved-border); }

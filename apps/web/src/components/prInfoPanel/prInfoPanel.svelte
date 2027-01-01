@@ -302,7 +302,7 @@
 
   h2 {
     color: light-dark(#475569, #b0bdcf);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-bold);
     letter-spacing: 1.2px;
     text-transform: uppercase;
@@ -336,7 +336,7 @@
 
   .overall {
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-semibold);
   }
 
@@ -346,7 +346,7 @@
 
   code {
     font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 
   dl {
@@ -396,7 +396,7 @@
     padding: 3px 8px;
     border: 1px solid currentColor;
     border-radius: var(--radius-xl);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: var(--font-weight-semibold);
 
     &.good {

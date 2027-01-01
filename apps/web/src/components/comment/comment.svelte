@@ -101,7 +101,7 @@ export type CommentProps = {
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--color-on-card-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-semibold);
   }
 

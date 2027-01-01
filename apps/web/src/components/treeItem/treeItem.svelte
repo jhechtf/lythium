@@ -91,7 +91,7 @@ export type TreeItemProps = {
     background-color: transparent;
     text-align: left;
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-normal);
     line-height: 1;
     color: var(--color-muted-token);

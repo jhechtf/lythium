@@ -135,7 +135,7 @@
 
     & p {
       color: var(--color-muted-token);
-      font-size: 13px;
+      font-size: var(--text-ui);
       line-height: 18px;
       overflow-wrap: anywhere;
     }
@@ -153,7 +153,7 @@
     border: 1px solid var(--color-card-border-token);
     border-radius: var(--radius-md);
     background-color: var(--color-thread-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-semibold);
     line-height: normal;
     cursor: pointer;

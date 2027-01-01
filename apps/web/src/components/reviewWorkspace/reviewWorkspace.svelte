@@ -445,13 +445,13 @@
 
   h2 {
     color: var(--color-on-card-token);
-    font-size: 22px;
+    font-size: var(--text-2xl);
     font-weight: var(--font-weight-bold);
   }
 
   .error {
     color: var(--color-danger-token);
-    font-size: 13px;
+    font-size: var(--text-ui);
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
@@ -459,7 +459,7 @@
   .summary,
   .empty {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-ui);
     line-height: 1.5;
   }
 
@@ -490,7 +490,7 @@
     gap: --spacing(2);
     margin-left: auto;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-ui);
     font-weight: var(--font-weight-medium);
     white-space: nowrap;
   }
@@ -522,7 +522,7 @@
       border-radius: var(--radius-sm);
       color: var(--color-muted-token);
       /* Matches the filter input beside it. */
-      font-size: 13px;
+      font-size: var(--text-ui);
       cursor: pointer;
 
       &.checked {
@@ -559,7 +559,7 @@
       outline: none;
       background: transparent;
       color: var(--color-on-card-token);
-      font-size: 13px;
+      font-size: var(--text-ui);
     }
   }
 
