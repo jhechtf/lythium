@@ -172,7 +172,7 @@ export const reviewGenerateRoutes = new Hono<ReviewEnv>().post(
         await jsonBody(c),
       );
       // No files yet: a cache hit needs only the head sha.
-      const req = await guidedRequest(c, { files: false });
+      const req = await guidedRequest(c, { files: false, access: true });
       if ('error' in req) return req.error;
       const pr = requireEditable(c, req);
       if (pr instanceof Response) return pr;

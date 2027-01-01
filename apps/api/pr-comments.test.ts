@@ -455,7 +455,7 @@ function fakeCommentsGithub(
       return json({
         head: { sha: SHA },
         user: { id: AUTHOR },
-        base: { sha: 'c'.repeat(40), repo: { permissions: { push: false } } },
+        base: { sha: 'c'.repeat(40) },
       });
     }
     if (url.pathname === '/repos/o/r/pulls/7/reviews' && !init?.method) {

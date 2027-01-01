@@ -2,7 +2,8 @@ import { vi } from 'vitest';
 
 /**
  * Test helpers for guided-review routes: a fake GitHub that answers the
- * lookups those routes make (PR, viewer, PR files). Not used at runtime.
+ * lookups those routes make (PR, viewer, repo access, PR files). Not used at
+ * runtime.
  */
 
 export const SHA = 'a'.repeat(40);
@@ -74,11 +75,12 @@ export function fakeGithub(overrides: Partial<FakeGithub> = {}) {
         head: { sha: gh.headSha },
         user: { id: gh.authorId },
         changed_files: gh.files.length,
-        base: {
-          sha: gh.baseSha,
-          repo: { permissions: { push: gh.pushers.includes(token) } },
-        },
+        // Like GitHub, no `permissions` on the repo here.
+        base: { sha: gh.baseSha, repo: {} },
       });
+    }
+    if (/^\/repos\/[^/]+\/[^/]+$/.test(url.pathname)) {
+      return json({ permissions: { push: gh.pushers.includes(token) } });
     }
     return new Response('not stubbed', { status: 404 });
   });

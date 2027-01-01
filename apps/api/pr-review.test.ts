@@ -74,7 +74,7 @@ function fakeReviewGithub(opts: FakeOptions = {}) {
       return json({
         head: { sha: SHA },
         user: { id: AUTHOR },
-        base: { sha: 'c'.repeat(40), repo: { permissions: { push: false } } },
+        base: { sha: 'c'.repeat(40) },
       });
     }
     if (path === '/repos/o/r/pulls/7/reviews') {
