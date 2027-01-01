@@ -1,9 +1,14 @@
-import type { PRDetailsResponse, StackItem } from '@lythium/api/types';
+import type {
+  PRDetailsResponse,
+  StackItem,
+  StackSummaryResponse,
+} from '@lythium/api/types';
 import type { ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../../../../../app.css';
+import { stackSummary } from '#components/stackSection/stackSection.testdata.ts';
 import Page from './+page.svelte';
 import PageFixture from './page.fixture.svelte';
 
@@ -53,6 +58,7 @@ const props = (
   extra: {
     submittedStack?: number[] | null;
     details?: PRDetailsResponse | null;
+    stackSummary?: StackSummaryResponse | null;
   } = {},
 ) =>
   ({
@@ -65,6 +71,7 @@ const props = (
       viewer: null,
       details: Promise.resolve(extra.details ?? null),
       checks: Promise.resolve(null),
+      stackSummary: Promise.resolve(extra.stackSummary ?? null),
       progress,
     },
   }) as unknown as ComponentProps<typeof Page>;
@@ -180,6 +187,22 @@ describe('review page', () => {
       .element(nav.getByText('PR 3 of 3 in this stack'))
       .toBeVisible();
     expect(nav.element().textContent).not.toContain('Next');
+  });
+
+  it('links the PRs above the bottom one without a submitted stack', async () => {
+    await page.viewport(1280, 800);
+    await render(
+      Page,
+      props(7, [stack[0]], null, { stackSummary: stackSummary([7, 8, 9], 7) }),
+    );
+    const nav = page.getByRole('navigation', {
+      name: 'Pull requests in this stack',
+    });
+    for (const n of [8, 9]) {
+      await expect
+        .element(nav.getByRole('link', { name: new RegExp(`^#${n} `) }))
+        .toHaveAttribute('href', `/pr/acme/web/${n}`);
+    }
   });
 
   it('invites a PR made outside ly to get a walkthrough, for its author', async () => {

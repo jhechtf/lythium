@@ -4,6 +4,7 @@ import type {
   OverallCheckState,
   PRState,
   ReviewerState,
+  StackReviewState,
 } from '@lythium/api/types';
 
 /** Color of a status dot or chip. */
@@ -37,6 +38,12 @@ export const REVIEWER_STATES: Record<ReviewerState, Label> = {
   in_review: { text: 'Review pending', tone: 'warn' },
   approved: { text: 'Approved', tone: 'good' },
   changes_requested: { text: 'Changes requested', tone: 'bad' },
+};
+
+/** A whole PR's review state, as the stack lists it. */
+export const STACK_REVIEW_STATES: Record<StackReviewState, Label> = {
+  ...REVIEWER_STATES,
+  none: { text: 'No reviews yet', tone: 'neutral' },
 };
 
 export const MERGE_BLOCKERS: Record<MergeBlockReason, string> = {

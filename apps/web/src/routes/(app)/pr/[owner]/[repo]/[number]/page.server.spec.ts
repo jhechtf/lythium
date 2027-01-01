@@ -72,14 +72,17 @@ describe('review load', () => {
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/diff')) return Response.json({ stack: [] });
       if (url.endsWith('/checks')) throw new Error('down');
+      if (url.endsWith('/stack')) return new Response(null, { status: 502 });
       return Response.json({ title: 'Refactor' });
     });
     const data = await run('', fetch as typeof globalThis.fetch, 't').result;
     await expect(data.details).resolves.toEqual({ title: 'Refactor' });
     await expect(data.checks).resolves.toBeNull();
+    await expect(data.stackSummary).resolves.toBeNull();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       'http://api.test/repos/github/acme/web/pr/7',
       'http://api.test/repos/github/acme/web/pr/7/checks',
+      'http://api.test/repos/github/acme/web/pr/7/stack',
       'http://api.test/repos/github/acme/web/pr/7/progress',
       'http://api.test/repos/github/acme/web/pr/7/diff',
     ]);
