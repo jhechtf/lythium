@@ -222,6 +222,22 @@ describe('inline comments in DiffCard', () => {
     await expect.element(page.getByText('Elsewhere')).toBeVisible();
   });
 
+  it("leaves the rows' colors showing through Shiki's background", async () => {
+    const { container } = await render(DiffCard, { file, threads: [] });
+    await expect
+      .poll(() => container.querySelector('.shiki-hunk pre'), {
+        timeout: 10_000,
+      })
+      .toBeTruthy();
+    const pre = container.querySelector<HTMLElement>('.shiki-hunk pre');
+    expect(pre?.style.backgroundColor).toBe('');
+    expect(pre && getComputedStyle(pre).backgroundColor).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    // The theme's text color still applies.
+    expect(pre?.style.color).not.toBe('');
+  });
+
   it('shows each PR #185 thread right under its line', async () => {
     await render(DiffCard, {
       file,

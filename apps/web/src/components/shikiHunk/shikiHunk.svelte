@@ -32,6 +32,7 @@
 </script>
 
 <script lang="ts">
+  import type { ShikiTransformer } from 'shiki/core';
   import { mount, onDestroy, unmount, untrack } from 'svelte';
   import { on } from 'svelte/events';
   import Button from '#components/button/button.svelte';
@@ -56,6 +57,19 @@
     ondelete,
     children,
   }: ShikiHunkProps = $props();
+
+  /** Shiki paints its theme's background on `<pre>`; the rows have their own. */
+  const transparentPre: ShikiTransformer = {
+    name: 'lythium:transparent-pre',
+    pre(node) {
+      const { style } = node.properties;
+      if (typeof style !== 'string') return;
+      node.properties.style = style
+        .split(';')
+        .filter((declaration) => !/^\s*background-color\s*:/.test(declaration))
+        .join(';');
+    },
+  };
 
   let html = $state<string | null>(null);
   /** The rows `html` shows; behind `rows` until the next render is done. */
@@ -94,6 +108,7 @@
     const half = side;
     const transformers = [
       commentTransformer(lines, untrack(() => threads), half),
+      transparentPre,
     ];
     import('#lib/highlight/highlighter.ts')
       .then(({ getDiffHighlighter }) => getDiffHighlighter())
@@ -292,7 +307,6 @@
   .shiki-hunk {
     & :global(pre) {
       margin: 0;
-      background-color: transparent !important;
       font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       line-height: 17px;
