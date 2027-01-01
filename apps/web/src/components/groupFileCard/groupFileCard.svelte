@@ -276,7 +276,7 @@
     flex-shrink: 0;
     align-items: center;
     gap: --spacing(1.5);
-    color: light-dark(var(--color-slate-600), var(--color-zinc-400));
+    color: var(--color-muted-token);
     /* The header around it is monospace; the label uses the app's sans font. */
     font-family: var(--font-sans);
     font-size: var(--text-xs);
@@ -284,7 +284,7 @@
 
     & input {
       margin: 0;
-      accent-color: light-dark(var(--color-blue-600), var(--color-blue-500));
+      accent-color: var(--color-focus-token);
       cursor: inherit;
     }
   }
