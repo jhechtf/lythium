@@ -34,9 +34,11 @@ const PR_FIELDS = `fragment StackPR on PullRequest {
   deletions
   latestOpinionatedReviews(first: ${REVIEWS_BOUND}) {
     nodes { state author { login } }
+    pageInfo { hasNextPage }
   }
   reviewRequests(first: ${REVIEWS_BOUND}) {
     nodes { requestedReviewer { ... on User { login } } }
+    pageInfo { hasNextPage }
   }
   commits(last: 1) {
     nodes { commit { statusCheckRollup { state } } }
@@ -48,9 +50,11 @@ interface StackPRNode {
   deletions: number;
   latestOpinionatedReviews?: {
     nodes?: ({ state: string; author: { login: string } | null } | null)[];
+    pageInfo?: { hasNextPage: boolean };
   } | null;
   reviewRequests?: {
     nodes?: ({ requestedReviewer: { login?: string } | null } | null)[];
+    pageInfo?: { hasNextPage: boolean };
   } | null;
   commits?: {
     nodes?: ({
@@ -76,6 +80,16 @@ export function overallReviewState(reviewers: PRReviewer[]): StackReviewState {
   if (has('changes_requested')) return 'changes_requested';
   if (has('in_review')) return 'in_review';
   return has('approved') ? 'approved' : 'none';
+}
+
+/**
+ * False when GitHub left out a review list (a partial read) or it has more
+ * than one page: the aggregate state would then be a guess.
+ */
+function reviewsComplete(node: StackPRNode): boolean {
+  return [node.latestOpinionatedReviews, node.reviewRequests].every(
+    (list) => list?.nodes && !list.pageInfo?.hasNextPage,
+  );
 }
 
 function reviewState(node: StackPRNode): StackReviewState {
@@ -175,7 +189,9 @@ export const stackSummaryRoutes = new Hono().get('/stack', async (c) => {
   const stack: StackSummaryPR[] = [];
   for (const { pr, role, parent } of entries) {
     const node = nodes?.[`pr${pr.number}`];
-    if (!node) return c.json({ error: 'GitHub API error' }, 502);
+    if (!node || !reviewsComplete(node)) {
+      return c.json({ error: 'GitHub API error' }, 502);
+    }
     stack.push({
       number: pr.number,
       title: pr.title,

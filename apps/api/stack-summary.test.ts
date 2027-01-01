@@ -354,6 +354,34 @@ describe('GET …/stack', () => {
     expect((await get(2)).status).toBe(502);
   });
 
+  it.each([
+    ['reviews are missing', { latestOpinionatedReviews: null }],
+    ['review requests are missing', { reviewRequests: null }],
+    [
+      'reviews run past one page',
+      {
+        latestOpinionatedReviews: {
+          nodes: [],
+          pageInfo: { hasNextPage: true },
+        },
+      },
+    ],
+  ])("fails when a PR's %s", async (_label, over) => {
+    stub(LINE, { nodes: { 3: node(over) }, errors: [{ type: 'FORBIDDEN' }] });
+    expect((await get(2)).status).toBe(502);
+  });
+
+  it('does not call a complete 20-PR stack truncated', async () => {
+    // The bottom PR targets a non-default branch with no PR of its own.
+    stub(
+      Array.from({ length: 20 }, (_, i) =>
+        pr(i + 1, `b${i + 1}`, i === 0 ? 'release' : `b${i}`),
+      ),
+    );
+    const body = await summary(20);
+    expect(body).toMatchObject({ size: 20, truncated: false });
+  });
+
   it('rejects bad requests before calling GitHub', async () => {
     const calls = stub(LINE);
     expect((await get(2, 'gitlab')).status).toBe(400);

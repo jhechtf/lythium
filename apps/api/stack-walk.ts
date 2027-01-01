@@ -56,9 +56,6 @@ export async function walkParents(
   const seen = new Set([start.number]);
   let current = start;
   while (current.base.ref !== opts.trunk) {
-    if (parents.length >= MAX_STACK_DEPTH - 1) {
-      return { parents, truncated: true };
-    }
     const result = await githubFetch(
       `${base}/pulls?head=${encodeURIComponent(owner)}:${encodeURIComponent(current.base.ref)}&state=open`,
       token,
@@ -70,6 +67,10 @@ export async function walkParents(
     // No parent: the bottom of the stack. Already seen: PRs based on each
     // other, which would otherwise repeat until the cap.
     if (!parent || seen.has(parent.number)) break;
+    // At the cap, the lookup only tells whether a PR is left out.
+    if (parents.length >= MAX_STACK_DEPTH - 1) {
+      return { parents, truncated: true };
+    }
     seen.add(parent.number);
     parents.unshift(parent);
     current = parent;
