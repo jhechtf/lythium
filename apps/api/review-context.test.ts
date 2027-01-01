@@ -5,6 +5,7 @@ import { app } from './app.ts';
 import {
   clearViewerCache,
   editableBy,
+  fetchCanPush,
   fetchViewer,
   getReviewDb,
   perRequestReviewDb,
@@ -235,7 +236,6 @@ describe('resolvePR', () => {
         observedAt: expect.any(Date),
       },
       authorId: null,
-      canPush: false,
       baseSha: 'c'.repeat(40),
       changedFiles: 3,
       title: '',
@@ -299,7 +299,9 @@ describe('resolvePR', () => {
       status: 502,
     });
   });
+});
 
+describe('fetchCanPush', () => {
   it.each([
     ['push', { push: true }, true],
     ['maintain', { maintain: true }, true],
@@ -307,46 +309,44 @@ describe('resolvePR', () => {
     ['read only', { pull: true, push: false }, false],
     ['no permissions field', undefined, false],
   ])(
-    'reads push access from the PR (%s)',
+    'reads push access from the repo (%s)',
     async (_label, permissions, canPush) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(
-          async () =>
-            new Response(
-              JSON.stringify({
-                head: { sha: SHA },
-                user: { id: 9 },
-                base: { repo: { permissions } },
-              }),
-            ),
-        ),
+      const fetchMock = vi.fn(
+        async (_url: string) => new Response(JSON.stringify({ permissions })),
       );
-      expect(await resolvePR('t', 'o', 'r', 7)).toMatchObject({
-        ok: true,
-        authorId: 9,
-        canPush,
-      });
+      vi.stubGlobal('fetch', fetchMock);
+      expect(await fetchCanPush('t', 'o', 'r')).toBe(canPush);
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        'https://api.github.com/repos/o/r',
+      );
     },
   );
+
+  it('counts a failed lookup as no access', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 403 })),
+    );
+    expect(await fetchCanPush('t', 'o', 'r')).toBe(false);
+  });
 });
 
 describe('editableBy', () => {
   const pr = { owner: 'o', repo: 'r', prNumber: 7, headSha: 'a'.repeat(40) };
-  const resolved = (authorId: number | null, canPush: boolean) =>
-    ({ pr, authorId, canPush }) as Parameters<typeof editableBy>[0];
+  const resolved = (authorId: number | null) =>
+    ({ pr, authorId }) as Parameters<typeof editableBy>[0];
   const viewer = { id: 42, login: 'alice' };
 
   it('lets the PR author edit groups', () => {
-    expect(editableBy(resolved(42, false), viewer)).toEqual(pr);
+    expect(editableBy(resolved(42), viewer, false)).toEqual(pr);
   });
 
   it('lets a caller with push access edit groups', () => {
-    expect(editableBy(resolved(9, true), viewer)).toEqual(pr);
+    expect(editableBy(resolved(9), viewer, true)).toEqual(pr);
   });
 
   it('refuses a caller who can only read the PR', () => {
-    expect(editableBy(resolved(9, false), viewer)).toBeNull();
-    expect(editableBy(resolved(null, false), viewer)).toBeNull();
+    expect(editableBy(resolved(9), viewer, false)).toBeNull();
+    expect(editableBy(resolved(null), viewer, false)).toBeNull();
   });
 });

@@ -61,6 +61,18 @@ describe('review groups', () => {
     expect((await list('reviewer')).canEdit).toBe(true);
   });
 
+  it('still loads, and lets the author edit, when the access lookup fails', async () => {
+    const { fetchMock } = fakeGithub();
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) =>
+      new URL(input).pathname === '/repos/o/r' || !answer
+        ? new Response('fail', { status: 502 })
+        : answer(input, init),
+    );
+    expect((await list('author')).canEdit).toBe(true);
+    expect((await list('reviewer')).canEdit).toBe(false);
+  });
+
   it('creates groups with whole files and line ranges', async () => {
     fakeGithub();
     const res = await create({

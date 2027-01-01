@@ -52,7 +52,7 @@ export const reviewProgressRoutes = new Hono<ReviewEnv>()
     if (id === null) return groupNotFound(c, c.req.param('group_id'));
     try {
       const reviewed = parseReviewed(await jsonBody(c));
-      const req = await guidedRequest(c, { files: false });
+      const req = await guidedRequest(c, { files: false, access: false });
       if ('error' in req) return req.error;
       const found = await setGroupReviewed(
         req.db,
@@ -73,7 +73,7 @@ export const reviewProgressRoutes = new Hono<ReviewEnv>()
       // No PR file lookup: ticking a file is the hottest write, and a path
       // that isn't in the PR is harmless (progress only counts PR files) and
       // capped per user by the data layer.
-      const req = await guidedRequest(c, { files: false });
+      const req = await guidedRequest(c, { files: false, access: false });
       if ('error' in req) return req.error;
       await setFilesViewed(
         req.db,
@@ -88,7 +88,7 @@ export const reviewProgressRoutes = new Hono<ReviewEnv>()
     }
   })
   .get('/progress', requireReviewDb, async (c) => {
-    const req = await guidedRequest(c, { files: true });
+    const req = await guidedRequest(c, { files: true, access: false });
     if ('error' in req) return req.error;
     try {
       const p = await getProgress(req.db, req.resolved.pr, req.viewer.id);

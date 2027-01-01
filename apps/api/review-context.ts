@@ -22,15 +22,17 @@ import { tokenHash } from './token-hash.ts';
  * only routes that use `requireReviewDb` need `DATABASE_URL`, and they answer
  * 503 when it isn't set. The connection is opened on first use.
  *
- * Every guided-review route needs two GitHub lookups, which are independent
- * (run them with `Promise.all`):
+ * Guided-review routes make these GitHub lookups, which are independent (run
+ * them with `Promise.all`):
  * - `resolvePR`: the PR's current head sha, from GitHub with the caller's
  *   token. It is the access check, and the only way to get the `VerifiedPR`
  *   the data layer requires. Never take the head sha from the request.
  * - `fetchViewer`: who the caller is (cached briefly).
+ * - `fetchCanPush`: whether the caller can push, only for routes that use
+ *   `editableBy`.
  *
  * Reading a PR is enough to read its groups and set your own reviewed/viewed
- * marks. Changing the shared groups also needs `editableBy(resolved, viewer)`:
+ * marks. Changing the shared groups also needs `editableBy`:
  * on a public repo anyone can read the PR.
  */
 
@@ -182,13 +184,11 @@ export async function fetchViewer(
   return { ok: true, viewer };
 }
 
-/** A PR read from GitHub, with what it says about the caller's access. */
+/** A PR read from GitHub. */
 export interface ResolvedPR {
   pr: VerifiedPR;
   /** GitHub user id of the PR's author. */
   authorId: number | null;
-  /** The caller has push (or maintain/admin) access to the base repo. */
-  canPush: boolean;
   /**
    * The base commit GitHub compares the head against. Retargeting a PR (say
    * from its parent branch to main) changes its files without a new head.
@@ -201,18 +201,13 @@ export interface ResolvedPR {
   body: string | null;
 }
 
-interface GithubPRAccess {
+interface GithubPR {
   title?: unknown;
   body?: unknown;
   head?: { sha?: unknown };
   changed_files?: unknown;
   user?: { id?: unknown } | null;
-  base?: {
-    sha?: unknown;
-    repo?: {
-      permissions?: { push?: unknown; maintain?: unknown; admin?: unknown };
-    };
-  };
+  base?: { sha?: unknown };
 }
 
 /**
@@ -235,21 +230,17 @@ export async function resolvePR(
     REVIEW_LOOKUP_TIMEOUT_MS,
   );
   if (!result.ok) return result as LookupFailure;
-  const data = result.data as GithubPRAccess | null;
+  const data = result.data as GithubPR | null;
   const headSha = data?.head?.sha;
   if (typeof headSha !== 'string' || !/^[0-9a-f]{40}$/i.test(headSha)) {
     return fail(502);
   }
-  // `permissions` is only present for authenticated requests; absent → false.
-  const perms = data?.base?.repo?.permissions;
   const authorId = data?.user?.id;
   const baseSha = data?.base?.sha;
   return {
     ok: true,
     pr: verifiedPR({ owner, repo, prNumber, headSha }),
     authorId: typeof authorId === 'number' ? authorId : null,
-    canPush:
-      perms?.push === true || perms?.maintain === true || perms?.admin === true,
     baseSha:
       typeof baseSha === 'string' && /^[0-9a-f]{40}$/i.test(baseSha)
         ? baseSha
@@ -262,14 +253,42 @@ export async function resolvePR(
 }
 
 /**
+ * Whether the caller has push (or maintain/admin) access to the repo. Asks
+ * `GET /repos/{owner}/{repo}`, because the repo inside a pulls response has no
+ * `permissions`. A failed lookup counts as no access, so it never blocks the
+ * PR's author or someone who is only reading.
+ */
+export async function fetchCanPush(
+  token: string,
+  owner: string,
+  repo: string,
+): Promise<boolean> {
+  if (!isGithubName(owner) || !isGithubName(repo)) return false;
+  const result = await githubFetch(
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+    token,
+    REVIEW_LOOKUP_TIMEOUT_MS,
+  );
+  if (!result.ok) return false;
+  const data = result.data as {
+    permissions?: { push?: unknown; maintain?: unknown; admin?: unknown };
+  } | null;
+  const perms = data?.permissions;
+  return (
+    perms?.push === true || perms?.maintain === true || perms?.admin === true
+  );
+}
+
+/**
  * The PR as an `EditablePR` if this viewer may change its shared groups:
  * they wrote the PR or can push to the repo. Null otherwise (answer 403).
  */
 export function editableBy(
   resolved: ResolvedPR,
   viewer: Viewer,
+  canPush: boolean,
 ): EditablePR | null {
   const isAuthor =
     resolved.authorId !== null && resolved.authorId === viewer.id;
-  return isAuthor || resolved.canPush ? editablePR(resolved.pr) : null;
+  return isAuthor || canPush ? editablePR(resolved.pr) : null;
 }

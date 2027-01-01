@@ -22,6 +22,7 @@ import {
 } from './pr-files.ts';
 import {
   editableBy,
+  fetchCanPush,
   fetchViewer,
   type ResolvedPR,
   requireReviewDb,
@@ -57,6 +58,8 @@ export interface GuidedRequest {
   db: ReviewDb;
   resolved: ResolvedPR;
   viewer: Viewer;
+  /** The caller can push to the repo. False unless the route asked for it. */
+  canPush: boolean;
   /** Empty unless the route asked for files. */
   prFiles: PRFile[];
   prNumber: string;
@@ -68,7 +71,7 @@ export interface GuidedRequest {
  */
 export async function guidedRequest(
   c: Context<ReviewEnv>,
-  opts: { files: boolean },
+  opts: { files: boolean; access: boolean },
 ): Promise<GuidedRequest | { error: Response }> {
   const badSource = unsupportedSource(c, c.req.param('source') ?? '');
   if (badSource) return { error: badSource };
@@ -95,6 +98,9 @@ export async function guidedRequest(
     ]);
   };
   const viewerLookup = fetchViewer(auth.token);
+  const canPushLookup = opts.access
+    ? fetchCanPush(auth.token, owner, repo)
+    : false;
   let [resolved, files] = await lookup();
   // The files API reads the PR's current head and doesn't say which it was,
   // so a push between it and `resolvePR` would pair one head's files with
@@ -119,6 +125,7 @@ export async function guidedRequest(
     db: c.get('reviewDb'),
     resolved,
     viewer: viewer.viewer,
+    canPush: await canPushLookup,
     prFiles: files?.files ?? [],
     prNumber: pr_number,
   };
@@ -173,7 +180,7 @@ export function requireEditable(
   req: GuidedRequest,
 ): EditablePR | Response {
   return (
-    editableBy(req.resolved, req.viewer) ??
+    editableBy(req.resolved, req.viewer, req.canPush) ??
     c.json(
       {
         error:
@@ -316,12 +323,12 @@ const groupsResponse = (
   groups,
   unassigned: unassignedFiles(req.prFiles, groups),
   totalFiles: req.prFiles.length,
-  canEdit: editableBy(req.resolved, req.viewer) !== null,
+  canEdit: editableBy(req.resolved, req.viewer, req.canPush) !== null,
 });
 
 export const reviewGroupRoutes = new Hono<ReviewEnv>()
   .get('/groups', requireReviewDb, async (c) => {
-    const req = await guidedRequest(c, { files: true });
+    const req = await guidedRequest(c, { files: true, access: true });
     if ('error' in req) return req.error;
     try {
       const groups = await listGroups(req.db, req.resolved.pr);
@@ -333,7 +340,10 @@ export const reviewGroupRoutes = new Hono<ReviewEnv>()
   .post('/groups', ...beforeBody(4), async (c) => {
     try {
       const group = parseNewGroup(await jsonBody(c));
-      const req = await guidedRequest(c, { files: group.files.length > 0 });
+      const req = await guidedRequest(c, {
+        files: group.files.length > 0,
+        access: true,
+      });
       if ('error' in req) return req.error;
       const pr = requireEditable(c, req);
       if (pr instanceof Response) return pr;
@@ -348,7 +358,7 @@ export const reviewGroupRoutes = new Hono<ReviewEnv>()
   .put('/groups', ...beforeBody(12), async (c) => {
     try {
       const { groups, source } = parseReplace(await jsonBody(c));
-      const req = await guidedRequest(c, { files: true });
+      const req = await guidedRequest(c, { files: true, access: true });
       if ('error' in req) return req.error;
       const pr = requireEditable(c, req);
       if (pr instanceof Response) return pr;
@@ -377,7 +387,10 @@ export const reviewGroupRoutes = new Hono<ReviewEnv>()
     try {
       const patch = parsePatch(await jsonBody(c));
       const added = [...(patch.files ?? []), ...(patch.addFiles ?? [])];
-      const req = await guidedRequest(c, { files: added.length > 0 });
+      const req = await guidedRequest(c, {
+        files: added.length > 0,
+        access: true,
+      });
       if ('error' in req) return req.error;
       const pr = requireEditable(c, req);
       if (pr instanceof Response) return pr;
@@ -394,7 +407,7 @@ export const reviewGroupRoutes = new Hono<ReviewEnv>()
   .delete('/groups/:group_id', requireReviewDb, async (c) => {
     const id = groupId(c);
     if (id === null) return groupNotFound(c, c.req.param('group_id'));
-    const req = await guidedRequest(c, { files: false });
+    const req = await guidedRequest(c, { files: false, access: true });
     if ('error' in req) return req.error;
     const pr = requireEditable(c, req);
     if (pr instanceof Response) return pr;
