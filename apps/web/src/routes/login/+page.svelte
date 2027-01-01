@@ -39,18 +39,23 @@ let { data } = $props();
 
 <style>
   .login {
-    --l-page: light-dark(var(--color-zinc-100), #080b11);
-    --l-card: light-dark(var(--color-white), #111625);
-    --l-border: light-dark(var(--color-zinc-300), #1f293d);
-    --l-fg: light-dark(var(--color-zinc-900), #f3f4f6);
-    --l-fg-2: light-dark(var(--color-zinc-600), #9ca3af);
-    --l-accent: #6366f1;
+    --login-page-background: light-dark(var(--color-zinc-100), #080b11);
+    --login-card-background: light-dark(var(--color-white), #111625);
+    --login-border: light-dark(var(--color-zinc-300), #1f293d);
+    --login-text: light-dark(var(--color-zinc-900), #f3f4f6);
+    --login-text-secondary: light-dark(var(--color-zinc-600), #9ca3af);
+    --login-accent: #6366f1;
+    --login-button-text: #fff;
+    --login-button-hover-background: #4f46e5;
+    --login-notice-text: light-dark(var(--color-amber-700), #fbbf24);
+    --login-notice-background: light-dark(var(--color-amber-50), #231c2a);
+    --login-notice-border: light-dark(var(--color-amber-200), #3e2422);
     display: grid;
     place-items: center;
     min-height: 100vh;
     padding: 1rem;
-    background: var(--l-page);
-    color: var(--l-fg);
+    background: var(--login-page-background);
+    color: var(--login-text);
   }
   .card {
     display: flex;
@@ -59,19 +64,19 @@ let { data } = $props();
     width: 100%;
     max-width: 24rem;
     padding: 2rem;
-    border: 1px solid var(--l-border);
+    border: 1px solid var(--login-border);
     border-radius: var(--radius-lg);
-    background: var(--l-card);
+    background: var(--login-card-background);
   }
   h1 { font-size: var(--text-2xl); font-weight: var(--font-weight-bold); line-height: 1.2; }
-  .lead { font-size: var(--text-sm); color: var(--l-fg-2); }
+  .lead { font-size: var(--text-sm); color: var(--login-text-secondary); }
   .notice {
     padding: 0.75rem;
     font-size: var(--text-sm);
     border-radius: var(--radius-md);
-    color: light-dark(var(--color-amber-700), #fbbf24);
-    background: light-dark(var(--color-amber-50), #231c2a);
-    border: 1px solid light-dark(var(--color-amber-200), #3e2422);
+    color: var(--login-notice-text);
+    background: var(--login-notice-background);
+    border: 1px solid var(--login-notice-border);
   }
   .github {
     display: inline-flex;
@@ -81,10 +86,10 @@ let { data } = $props();
     padding: 0.625rem 1rem;
     font-size: var(--text-sm);
     font-weight: var(--font-weight-semibold);
-    color: #fff;
-    background: var(--l-accent);
+    color: var(--login-button-text);
+    background: var(--login-accent);
     border-radius: var(--radius-md);
-    &:hover { background: #4f46e5; }
-    &:focus-visible { outline: 2px solid var(--l-accent); outline-offset: 2px; }
+    &:hover { background: var(--login-button-hover-background); }
+    &:focus-visible { outline: 2px solid var(--login-accent); outline-offset: 2px; }
   }
 </style>
