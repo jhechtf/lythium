@@ -57,27 +57,27 @@ export type InboxRowProps = {
 <style>
   @reference "#app.css";
 
-  /* Figma "Review Inbox" row; tokens (--i-*) come from the inbox page. */
+  /* Figma "Review Inbox" row; the --inbox-* variables come from the inbox page. */
   .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: --spacing(2) --spacing(5);
     padding: --spacing(3) --spacing(4);
-    background: var(--i-surface);
-    border-bottom: 1px solid var(--i-border);
+    background: var(--inbox-surface-background);
+    border-bottom: 1px solid var(--inbox-border);
     border-left: 2px solid transparent;
     font-size: 13px;
-    color: var(--i-fg-2);
+    color: var(--inbox-text-secondary);
     &:last-child { border-bottom: 0; }
-    &.hot { border-left-color: light-dark(var(--color-amber-400), #302220); }
+    &.hot { border-left-color: var(--inbox-row-changes-requested-marker); }
     &:focus-within {
-      background: var(--i-focus);
-      box-shadow: inset 0 0 0 1px var(--i-accent);
+      background: var(--inbox-row-focus-background);
+      box-shadow: inset 0 0 0 1px var(--inbox-accent);
     }
     @media (min-width: 75rem) {
       display: grid;
-      grid-template-columns: var(--inbox-cols);
+      grid-template-columns: var(--inbox-grid-columns);
       gap: 0;
       .main { padding-right: --spacing(4); }
       &.nested .main { padding-left: --spacing(4); }
@@ -93,13 +93,13 @@ export type InboxRowProps = {
   .ref {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    color: var(--i-fg-2);
-    .hot & { color: var(--i-changes-fg); }
+    color: var(--inbox-text-secondary);
+    .hot & { color: var(--inbox-status-changes-requested-text); }
   }
   .title {
     font-size: var(--text-sm);
     font-weight: var(--font-weight-semibold);
-    color: var(--i-fg);
+    color: var(--inbox-text);
     overflow-wrap: anywhere;
     @media (min-width: 75rem) {
       overflow: hidden;
@@ -110,28 +110,28 @@ export type InboxRowProps = {
   }
   .badges { display: inline-flex; gap: --spacing(1); flex-wrap: wrap; }
   .row :global(.status-badge) {
-    --background-color: var(--i-open-bg);
-    --text-color: var(--i-open-fg);
+    --background-color: var(--inbox-status-open-background);
+    --text-color: var(--inbox-status-open-text);
     gap: --spacing(1.5);
     padding: --spacing(1) --spacing(2);
-    border: 1px solid var(--i-open-border);
+    border: 1px solid var(--inbox-status-open-border);
     border-radius: var(--radius-sm);
     font-size: 11px;
     &::before { content: ''; width: 6px; height: 6px; border-radius: 9999px; background: currentColor; }
   }
-  .row :global(.status-badge.approved) { --background-color: var(--i-approved-bg); --text-color: var(--i-approved-fg); border-color: var(--i-approved-border); }
-  .row :global(.status-badge.changes_requested) { --background-color: var(--i-changes-bg); --text-color: var(--i-changes-fg); border-color: var(--i-changes-border); }
+  .row :global(.status-badge.approved) { --background-color: var(--inbox-status-approved-background); --text-color: var(--inbox-status-approved-text); border-color: var(--inbox-status-approved-border); }
+  .row :global(.status-badge.changes_requested) { --background-color: var(--inbox-status-changes-requested-background); --text-color: var(--inbox-status-changes-requested-text); border-color: var(--inbox-status-changes-requested-border); }
   .author, .comments { display: inline-flex; align-items: center; gap: --spacing(2); }
-  .author { color: var(--i-fg); font-size: var(--text-sm); }
+  .author { color: var(--inbox-text); font-size: var(--text-sm); }
   .author img { border-radius: 9999px; }
-  .comments { color: var(--i-fg); &.none { color: var(--i-fg-3); } }
+  .comments { color: var(--inbox-text); &.none { color: var(--inbox-text-muted); } }
   .changes { display: flex; justify-content: flex-end; }
-  .changes :global(.additions) { color: light-dark(var(--color-emerald-700), #34d399); }
-  .changes :global(.deletions) { color: light-dark(var(--color-red-700), #f87171); }
+  .changes :global(.additions) { color: var(--inbox-additions-text); }
+  .changes :global(.deletions) { color: var(--inbox-deletions-text); }
   .age {
     text-align: right;
     font-size: var(--text-xs);
-    color: var(--i-fg-3);
-    .hot & { color: var(--i-changes-fg); font-weight: var(--font-weight-semibold); }
+    color: var(--inbox-text-muted);
+    .hot & { color: var(--inbox-status-changes-requested-text); font-weight: var(--font-weight-semibold); }
   }
 </style>
