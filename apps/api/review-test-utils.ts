@@ -2,7 +2,8 @@ import { vi } from 'vitest';
 
 /**
  * Test helpers for guided-review routes: a fake GitHub that answers the
- * lookups those routes make (PR, viewer, repo access, PR files). Not used at runtime.
+ * lookups those routes make (PR, viewer, repo access, PR files). Not used at
+ * runtime.
  */
 
 export const SHA = 'a'.repeat(40);

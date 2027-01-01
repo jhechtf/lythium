@@ -253,10 +253,8 @@ export async function resolvePR(
 }
 
 /**
- * Whether the caller has push (or maintain/admin) access to the repo. Asks
- * `GET /repos/{owner}/{repo}`, because the repo inside a pulls response has no
- * `permissions`. A failed lookup counts as no access, so it never blocks the
- * PR's author or someone who is only reading.
+ * Whether the caller can push to the repo, read from `GET /repos/{owner}/{repo}`
+ * (GitHub's PR response leaves out `permissions`). Failure counts as no access.
  */
 export async function fetchCanPush(
   token: string,
