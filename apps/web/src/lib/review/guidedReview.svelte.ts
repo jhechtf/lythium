@@ -6,7 +6,7 @@ import type {
   ReviewProgressResponse,
   SubmitReviewRequest,
 } from '@lythium/api/types';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { ApiError, ApiResult, GuidedApi } from './guidedApi.ts';
 
 /** Where a guided file card sits: a group's id, or the unassigned changes. */
@@ -106,7 +106,7 @@ export class GuidedReviewState {
    * Groups already reviewed when progress first loaded: their cards start
    * viewed. Read once, so later group marks never change file marks.
    */
-  private seeded = $state.raw<ReadonlySet<number>>(new Set());
+  private seeded = new SvelteSet<number>();
   private seededOnce = false;
   /** Viewed marks the reviewer set on cards, for this page only. */
   private fileMarks = new SvelteMap<string, boolean>();
@@ -166,7 +166,9 @@ export class GuidedReviewState {
     this.progress = loaded(await this.api.progress());
     if (this.progress.state === 'ready' && !this.seededOnce) {
       this.seededOnce = true;
-      this.seeded = new Set(this.progress.data.groups.reviewedIds);
+      for (const id of this.progress.data.groups.reviewedIds) {
+        this.seeded.add(id);
+      }
     }
   }
 
