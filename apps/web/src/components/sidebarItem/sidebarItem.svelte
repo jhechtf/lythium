@@ -10,6 +10,11 @@ export type SidebarItemProps = {
 	label: string;
 	/** Number shown in the count badge (0 is rendered). */
 	count: number;
+	/**
+	 * The reviewer's mark on a `current` group: shows the reviewed check
+	 * while the row stays highlighted as current.
+	 */
+	reviewed?: boolean;
 	class?: ClassValue;
 	onclick?: (event: MouseEvent) => void;
 };
@@ -28,9 +33,17 @@ const statusText: Record<SidebarItemStatus, string> = {
     status = 'pending',
     label,
     count,
+    reviewed = false,
     class: className,
     onclick,
   }: SidebarItemProps = $props();
+
+  const checked = $derived(
+    status === 'reviewed' || (status === 'current' && reviewed),
+  );
+  const srText = $derived(
+    status === 'current' && reviewed ? 'Current, reviewed' : statusText[status],
+  );
 </script>
 
 <!--
@@ -46,19 +59,19 @@ const statusText: Record<SidebarItemStatus, string> = {
   {onclick}
 >
   <span class="sidebar-item__status" aria-hidden="true">
-    {#if status === 'current'}
+    {#if checked}
+      <span class="sidebar-item__check">✓</span>
+    {:else if status === 'current'}
       <svg class="sidebar-item__icon" viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true" focusable="false">
         <rect x="1" y="1" width="18" height="18" rx="9" stroke="currentColor" stroke-width="2" />
         <circle cx="10" cy="10" r="4" fill="currentColor" />
       </svg>
-    {:else if status === 'reviewed'}
-      <span class="sidebar-item__check">✓</span>
     {:else}
       <span class="sidebar-item__ring"></span>
     {/if}
   </span>
   <span class="sidebar-item__label">{label}</span>
-  <span class="sidebar-item__sr">{statusText[status]}</span>
+  <span class="sidebar-item__sr">{srText}</span>
   <span class="sidebar-item__badge">
     <Badge>{count}</Badge>
   </span>

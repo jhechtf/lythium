@@ -41,6 +41,13 @@
     }
   }
 
+  /** Said after each sidebar file, so the status isn't only its color. */
+  const fileStatusText = {
+    reviewed: 'Reviewed',
+    current: 'Current',
+    pending: 'Pending',
+  } as const;
+
   function storeDismissal(key: string) {
     try {
       globalThis.localStorage?.setItem(INVITE_DISMISSED + key, '1');
@@ -62,6 +69,8 @@
   import Skeleton from '#components/skeleton/skeleton.svelte';
   import {
     firstGroupToReview,
+    type GroupEntry,
+    type GroupStatus,
     groupEntries,
     groupStatus,
     nextGroupToReview,
@@ -150,8 +159,12 @@
     return group?.id ?? null;
   });
   const group = $derived(groups.find((g) => g.id === selected) ?? null);
+  /** Every group's cards, listed in the sidebar and shown when it's open. */
+  const entriesByGroup = $derived(
+    new Map(groups.map((g) => [g.id, groupEntries(g.files, files)])),
+  );
   const entries = $derived(
-    group ? groupEntries(group.files, files) : unassigned,
+    group ? (entriesByGroup.get(group.id) ?? []) : unassigned,
   );
   const reviewed = $derived(group ? reviewedIds.includes(group.id) : false);
 
@@ -175,6 +188,39 @@
     picked = id;
     await tick();
     main?.scrollIntoView({ block: 'start' });
+  }
+
+  /** A group's files in the sidebar: the reviewer's mark, else whether it's open. */
+  function filesStatus(id: number | typeof UNASSIGNED): GroupStatus {
+    if (id !== UNASSIGNED && reviewedIds.includes(id)) return 'reviewed';
+    return id === selected ? 'current' : 'pending';
+  }
+
+  /** Paths a list shows more than once, which then need their line ranges. */
+  function repeatedPaths(list: readonly GroupEntry[]): Set<string> {
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const e of list) {
+      if (seen.has(e.path)) repeated.add(e.path);
+      seen.add(e.path);
+    }
+    return repeated;
+  }
+
+  /** Opens the group and goes straight to one of its cards, open. */
+  async function showEntry(id: number | typeof UNASSIGNED, key: string) {
+    picked = id;
+    await tick();
+    const card = document.getElementById(entryId(key));
+    if (!card) return;
+    if (card instanceof HTMLDetailsElement && !card.open) {
+      card.open = true;
+      await tick();
+    }
+    // The card's scroll margin keeps it clear of the sticky header.
+    card.scrollIntoView({ block: 'start' });
+    navigator?.moveTo(key);
+    card.querySelector('summary')?.focus({ preventScroll: true });
   }
 
   async function toggleReviewed() {
@@ -224,6 +270,37 @@
 
 {#snippet retry(label: string, run: () => unknown)}
   <button type="button" class="custom retry" onclick={() => run()}>{label}</button>
+{/snippet}
+
+{#snippet fileList(
+  id: number | typeof UNASSIGNED,
+  name: string,
+  list: readonly GroupEntry[],
+)}
+  {#if list.length > 0}
+    {@const status = filesStatus(id)}
+    {@const repeated = repeatedPaths(list)}
+    <ul class="files" aria-label="Files in {name}" data-status={status}>
+      {#each list as entry (entry.key)}
+        <li>
+          <button
+            type="button"
+            class="custom file"
+            onclick={() => showEntry(id, entry.key)}
+          >
+            <span class="bullet" aria-hidden="true"></span>
+            <span class="path">
+              {entry.path}
+              {#if repeated.has(entry.path) && entry.startLine !== null && entry.endLine !== null}
+                <span class="range">lines {entry.startLine}–{entry.endLine}</span>
+              {/if}
+              <span class="sr-only">{fileStatusText[status]}</span>
+            </span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 {/snippet}
 
 {#snippet commentNotices()}
@@ -306,7 +383,10 @@
     </div>
   </div>
 {:else if groups.length > 0 && view === 'groups'}
-  <!-- Figma "main-split-layout" (node 13:4): group sidebar and the open group. -->
+  <!--
+    Figma "main-split-layout" (nodes 13:231 light, 13:440 dark): the group
+    sidebar, every group with its files, and the open group.
+  -->
   <div class="guided">
     <nav class="sidebar" aria-label="Review groups">
       <div class="sidebar-inner">
@@ -318,8 +398,10 @@
                 label={g.name}
                 count={g.files.length}
                 status={groupStatus(g.id, selected === UNASSIGNED ? null : selected, reviewedIds)}
+                reviewed={reviewedIds.includes(g.id)}
                 onclick={() => show(g.id)}
               />
+              {@render fileList(g.id, g.name, entriesByGroup.get(g.id) ?? [])}
             </li>
           {/each}
           {#if unassigned.length > 0}
@@ -330,6 +412,7 @@
                 status={selected === UNASSIGNED ? 'current' : 'pending'}
                 onclick={() => show(UNASSIGNED)}
               />
+              {@render fileList(UNASSIGNED, 'Unassigned changes', unassigned)}
             </li>
           {/if}
         </ol>
@@ -619,7 +702,7 @@
 
   .sidebar {
     flex-shrink: 0;
-    width: 252px;
+    width: --spacing(70);
     border-right: 1px solid var(--color-card-border-token);
     background-color: var(--color-card-token);
   }
@@ -645,7 +728,91 @@
   .items {
     display: flex;
     flex-direction: column;
+    gap: --spacing(3);
+
+    & > li {
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      flex-direction: column;
+      gap: --spacing(1);
+    }
+
+    /*
+     * The connector joins the status icons' centres (1px border, 12px by 15px
+     * padding, 20px icon in SidebarItem), drawn under the rows.
+     */
+    & > li:not(:last-child)::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      top: 23px;
+      bottom: calc(-1 * --spacing(3) - 23px);
+      left: 25px;
+      width: 2px;
+      border-radius: var(--radius-xs);
+      background-color: var(--color-selected-token);
+    }
+  }
+
+  /* Indented to the group label (15px padding, 1px border, icon, gap). */
+  .files {
+    display: flex;
+    flex-direction: column;
     gap: --spacing(1);
+    padding: 0 --spacing(4) 0 --spacing(12);
+    color: var(--color-muted-token);
+
+    &[data-status='reviewed'] {
+      color: var(--color-success-token);
+    }
+
+    &[data-status='current'] {
+      color: var(--color-link-token);
+    }
+  }
+
+  .file {
+    display: flex;
+    gap: --spacing(2);
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    font-size: calc(var(--text-sm) - 1px);
+    line-height: normal;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus-token);
+      outline-offset: 2px;
+    }
+  }
+
+  .bullet {
+    flex-shrink: 0;
+    width: --spacing(1);
+    height: --spacing(1);
+    margin-top: calc(0.5lh - --spacing(0.5));
+    border-radius: 50%;
+    background-color: currentColor;
+  }
+
+  .path {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .range {
+    color: var(--color-muted-token);
+    white-space: nowrap;
   }
 
   .all-files,
@@ -770,9 +937,10 @@
       border-bottom: 1px solid var(--color-card-border-token);
     }
 
+    /* Above the open group: many groups or files scroll in place. */
     .sidebar-inner {
       position: static;
-      max-height: none;
+      max-height: 50vh;
     }
 
     .main {

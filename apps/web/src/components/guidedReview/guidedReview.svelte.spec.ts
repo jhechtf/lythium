@@ -7,13 +7,14 @@ import type {
   ReviewThread,
   SubmitReviewResponse,
 } from '@lythium/api/types';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../app.css';
 import { GroupingEditor } from '#lib/review/groupingEditor.svelte.ts';
 import type { ApiResult, GuidedApi } from '#lib/review/guidedApi.ts';
 import { GuidedReviewState } from '#lib/review/guidedReview.svelte.ts';
+import { token } from '#lib/testing/token.ts';
 import GuidedReview from './guidedReview.svelte';
 
 const HEAD = 'head1';
@@ -205,8 +206,10 @@ describe('GuidedReview', () => {
   it('lists groups in saved order and opens the first unreviewed one', async () => {
     await setup(fakeApi());
     const items = [
-      ...document.querySelectorAll('nav[aria-label="Review groups"] li'),
-    ].map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
+      ...document.querySelectorAll(
+        'nav[aria-label="Review groups"] .sidebar-item',
+      ),
+    ].map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
     expect(items).toEqual([
       'API changes Current 1',
       'User interface Pending 1',
@@ -1122,5 +1125,285 @@ describe('GuidedReviewState comments and Finish Review', () => {
       commitId: HEAD,
     });
     await vi.waitFor(() => expect(api.comments).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('sidebar file lists', () => {
+  // A path twice in one group, as two ranges, and once in another group.
+  const listsData = (): ReviewGroupsResponse => ({
+    ...groupsData(),
+    groups: [
+      {
+        id: 10,
+        name: 'API changes',
+        description: 'First, by position',
+        position: 0,
+        source: 'manual',
+        createdBy: 1,
+        files: [
+          { path: 'src/api.ts', startLine: 1, endLine: 2 },
+          { path: 'src/ui.ts', startLine: null, endLine: null },
+          { path: 'src/api.ts', startLine: 3, endLine: 4 },
+        ],
+      },
+      {
+        id: 20,
+        name: 'User interface',
+        description: 'Second, by position',
+        position: 1,
+        source: 'manual',
+        createdBy: 1,
+        files: [
+          { path: 'src/ui.ts', startLine: null, endLine: null },
+          { path: 'src/api.ts', startLine: 2, endLine: 2 },
+        ],
+      },
+    ],
+  });
+
+  const STICKY = 64;
+  /** Cards stop this far down: the sticky header plus their margin. */
+  const CARD_TOP = STICKY + 16;
+
+  beforeEach(() => {
+    document.documentElement.style.setProperty('--sticky-top', `${STICKY}px`);
+    // Room to scroll any card to the top.
+    document.body.style.paddingBottom = '2000px';
+  });
+
+  afterEach(() => {
+    document.documentElement.style.removeProperty('--sticky-top');
+    document.documentElement.style.removeProperty('color-scheme');
+    document.body.style.removeProperty('padding-bottom');
+    window.scrollTo(0, 0);
+  });
+
+  const setupLists = (over: Partial<GuidedApi> = {}) =>
+    setup(fakeApi({ groups: vi.fn(() => ok(listsData())), ...over }));
+
+  const list = (name: string) =>
+    sidebar().getByRole('list', { name: `Files in ${name}` });
+  const listed = (name: string) =>
+    [
+      ...document.querySelectorAll(`ul[aria-label="Files in ${name}"] button`),
+    ].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+  const card = (key: string) =>
+    document.querySelector<HTMLDetailsElement>(
+      `.group-file-card[id$="-entry-${key}"]`,
+    );
+  const top = (el: Element | null) =>
+    Math.round(el?.getBoundingClientRect().top ?? Number.NaN);
+
+  /** The card is at the top, under the header, with its first line showing. */
+  async function expectAnchored(key: string) {
+    await expect.poll(() => top(card(key))).toBe(CARD_TOP);
+    const target = card(key) as HTMLDetailsElement;
+    expect(target.open).toBe(true);
+    const line = target.querySelector('.diff-line, .note');
+    expect(top(line)).toBeGreaterThan(STICKY);
+    expect(top(line)).toBeLessThan(window.innerHeight);
+    expect(document.activeElement).toBe(target.querySelector('summary'));
+  }
+
+  it("lists every group's files in saved order before it's opened", async () => {
+    await setupLists();
+    expect(listed('API changes')).toEqual([
+      'src/api.ts lines 1–2 Current',
+      'src/ui.ts Current',
+      'src/api.ts lines 3–4 Current',
+    ]);
+    // One range per group needs no label: the group tells them apart.
+    expect(listed('User interface')).toEqual([
+      'src/ui.ts Pending',
+      'src/api.ts Pending',
+    ]);
+    expect(listed('Unassigned changes')).toEqual(['README.md Pending']);
+    // Only the open group's cards are on the page.
+    expect(document.querySelectorAll('.group-file-card')).toHaveLength(3);
+    expect(card('0:src/api.ts:1-2')).not.toBeNull();
+    expect(card('1:src/api.ts:2-2')).toBeNull();
+  });
+
+  it('opens another group at the clicked file, below the sticky header', async () => {
+    await setupLists();
+    await list('User interface')
+      .getByRole('button', { name: /src\/api\.ts/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    await expectAnchored('1:src/api.ts:2-2');
+    // Straight to the file, not the top of the group.
+    const heading = document.getElementById('group-title') as HTMLElement;
+    expect(heading.getBoundingClientRect().bottom).toBeLessThan(STICKY);
+    expect(card('1:src/api.ts:2-2')?.textContent).toContain('TWO');
+  });
+
+  it('goes to the exact range of a repeated file from the keyboard', async () => {
+    await setupLists();
+    await sidebar()
+      .getByRole('button', { name: /User interface/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+
+    const second = list('API changes')
+      .getByRole('button', { name: /lines 3–4/ })
+      .element() as HTMLElement;
+    second.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .element(page.getByRole('heading', { name: 'API changes' }))
+      .toBeVisible();
+    await expectAnchored('2:src/api.ts:3-4');
+    expect(card('2:src/api.ts:3-4')?.textContent).toContain('FOUR');
+    expect(card('2:src/api.ts:3-4')?.textContent).not.toContain('TWO');
+
+    const first = list('API changes')
+      .getByRole('button', { name: /lines 1–2/ })
+      .element() as HTMLElement;
+    first.focus();
+    await userEvent.keyboard(' ');
+    await expectAnchored('0:src/api.ts:1-2');
+  });
+
+  it('shows a visible focus ring on the file links', async () => {
+    await setupLists();
+    // The first group's button, then its first file.
+    await userEvent.tab();
+    await userEvent.tab();
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.textContent).toContain('src/api.ts');
+    expect(focused.closest('ul')?.getAttribute('aria-label')).toBe(
+      'Files in API changes',
+    );
+    const style = getComputedStyle(focused);
+    expect(style.outlineStyle).toBe('solid');
+    expect(Number.parseFloat(style.outlineWidth)).toBeGreaterThan(0);
+  });
+
+  it('opens unassigned changes at the clicked file', async () => {
+    await setupLists();
+    await list('Unassigned changes')
+      .getByRole('button', { name: /README\.md/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'Unassigned changes' }))
+      .toBeVisible();
+    await expectAnchored('0:README.md:-');
+    await expect
+      .element(list('Unassigned changes'))
+      .toHaveAttribute('data-status', 'current');
+  });
+
+  it('colors files by their group mark, through the last group', async () => {
+    await setupLists();
+    await expect
+      .element(list('API changes'))
+      .toHaveAttribute('data-status', 'current');
+    await page.getByRole('button', { name: 'Mark Group as Reviewed' }).click();
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    await expect
+      .element(list('API changes'))
+      .toHaveAttribute('data-status', 'reviewed');
+    expect(listed('API changes')).toContain('src/ui.ts Reviewed');
+    await expect
+      .element(list('User interface'))
+      .toHaveAttribute('data-status', 'current');
+
+    // No group left after it: this one stays open and current, and reviewed.
+    await page.getByRole('button', { name: 'Mark Group as Reviewed' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Mark Group as Not Reviewed' }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    await expect
+      .element(list('User interface'))
+      .toHaveAttribute('data-status', 'reviewed');
+    expect(listed('User interface')).toEqual([
+      'src/ui.ts Reviewed',
+      'src/api.ts Reviewed',
+    ]);
+    const current = sidebar().getByRole('button', {
+      name: 'User interface Current, reviewed 2',
+    });
+    await expect.element(current).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('matches the mock colors in both themes', async () => {
+    await setupLists({ progress: vi.fn(() => ok(progressData([10]))) });
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    const color = (name: string) =>
+      getComputedStyle(
+        document.querySelector(`ul[aria-label="Files in ${name}"]`) as Element,
+      ).color;
+    const items = document.querySelectorAll('.items > li');
+    for (const scheme of ['light', 'dark'] as const) {
+      document.documentElement.style.colorScheme = scheme;
+      expect(color('API changes')).toBe(token(scheme, '--color-success-token'));
+      expect(color('User interface')).toBe(token(scheme, '--color-link-token'));
+      expect(color('Unassigned changes')).toBe(
+        token(scheme, '--color-muted-token'),
+      );
+      // The connector runs from each group's icon to the next, not past the last.
+      const line = getComputedStyle(items[0], '::before');
+      expect(line.backgroundColor).toBe(
+        token(scheme, '--color-selected-token'),
+      );
+      expect(
+        getComputedStyle(items[items.length - 1], '::before').content,
+      ).toBe('none');
+    }
+  });
+
+  it('wraps long paths and scrolls many groups in place, narrow too', async () => {
+    const long = 'src/a-very-long-directory-name/with-nested/folders/';
+    const many = Array.from({ length: 12 }, (_, g) => ({
+      id: 100 + g,
+      name: `Group ${g + 1}`,
+      description: null,
+      position: g,
+      source: 'manual' as const,
+      createdBy: 1,
+      files: Array.from({ length: 6 }, (_, f) => ({
+        path: `${long}file-${g}-${f}.ts`,
+        startLine: null,
+        endLine: null,
+      })),
+    }));
+    await setup(
+      fakeApi({
+        groups: vi.fn(() => ok({ ...listsData(), groups: many })),
+      }),
+    );
+    const inner = document.querySelector('.sidebar-inner') as HTMLElement;
+    expect(getComputedStyle(inner).overflowY).toBe('auto');
+    expect(inner.scrollHeight).toBeGreaterThan(inner.clientHeight);
+    expect(inner.scrollWidth).toBe(inner.clientWidth);
+    const first = list('Group 1').getByRole('button').first().element();
+    expect(first.getBoundingClientRect().height).toBeGreaterThan(30);
+
+    // The last file is still reachable, and opens its group.
+    await list('Group 12')
+      .getByRole('button', { name: /file-11-5\.ts/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'Group 12' }))
+      .toBeVisible();
+    await expectAnchored(`5:${long}file-11-5.ts:-`);
+
+    await page.viewport(600, 800);
+    await expect
+      .poll(() => inner.clientHeight)
+      .toBeLessThanOrEqual(window.innerHeight / 2);
+    expect(inner.scrollHeight).toBeGreaterThan(inner.clientHeight);
+    expect(inner.scrollWidth).toBe(inner.clientWidth);
   });
 });
