@@ -16,15 +16,21 @@ const DECLARATION =
   /(?<![\w-])(font-size|font-weight|border(?:-[a-z]+)*-radius)\s*:\s*([^;{}]+)/g;
 const ARBITRARY_CLASS =
   /(?<![\w-])(?:text|bg|border|rounded|font|fill|stroke|outline|ring)(?:-[a-z]+)*-\[(?:#|\d|rgb|hsl|oklch)[^\]]*\]/g;
+/** `style="…"` and `style:prop="…"` attributes. */
+const INLINE_STYLE =
+  /(?<![\w-])style(?::([\w-]+)(?:\|important)?)?=(["'])([\s\S]*?)\2/g;
 
-/** The hard-coded values in a component's markup and `<style>` block. */
+/** The hard-coded values in a component's markup, inline styles and `<style>` block. */
 function hardCodedValues(source: string): string[] {
   const start = source.indexOf('<style');
   const markup = start < 0 ? source : source.slice(0, start);
-  const css = (start < 0 ? '' : source.slice(start)).replace(
-    /\/\*[\s\S]*?\*\//g,
-    '',
+  const inline = [...markup.matchAll(INLINE_STYLE)].map(
+    ([, property, , value]) =>
+      property ? `${property}: ${value};` : `${value};`,
   );
+  const css = [start < 0 ? '' : source.slice(start), ...inline]
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
 
   const found = [
     ...markup.matchAll(ARBITRARY_CLASS),
@@ -46,6 +52,8 @@ describe('hard-coded styles', () => {
   it('finds raw values and ignores theme variables', () => {
     const source = `
       <p class="text-[11px] bg-[#fff] text-sm grid-cols-[1fr_2fr]">#123</p>
+      <b style="color: #000" style:font-size="12px">b</b>
+      <i style="color: var(--color-muted-token)" style:width="12px">i</i>
       <style>
         /* #abcdef */
         .a { color: #fff; font-size: 13px; font-weight: 600; border-radius: 3px; }
@@ -58,9 +66,11 @@ describe('hard-coded styles', () => {
       'bg-[#fff]',
       '#fff',
       'rgb(0',
+      '#000',
       'font-size: 13px',
       'font-weight: 600',
       'border-radius: 3px',
+      'font-size: 12px',
     ]);
   });
 
