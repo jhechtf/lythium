@@ -163,6 +163,18 @@ export class ReviewNavigator {
     });
   }
 
+  /**
+   * Puts the cursor on the card `key`, as when it's picked outside the keys
+   * (say from the guided review sidebar). False when the view has no such card.
+   */
+  moveTo(key: string): boolean {
+    if (!this.scope?.items().some((i) => i.key === key)) return false;
+    this.fileKey = key;
+    this.lineIndex = null;
+    this.#paint();
+    return true;
+  }
+
   /** Clears the cursor; the next view to reconcile starts fresh. */
   reset() {
     this.#version = undefined;

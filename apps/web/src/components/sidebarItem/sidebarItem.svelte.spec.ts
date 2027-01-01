@@ -40,6 +40,22 @@ describe('SidebarItem', () => {
     }
   }
 
+  it('keeps a reviewed current group current, with the reviewed check', async () => {
+    render(SidebarItem, {
+      status: 'current',
+      reviewed: true,
+      label: 'Backend',
+      count: 2,
+    });
+    const btn = page.getByRole('button', {
+      name: 'Backend Current, reviewed 2',
+    });
+    await expect.element(btn).toHaveAttribute('aria-current', 'true');
+    await expect.element(btn).toHaveAttribute('data-status', 'current');
+    expect(document.querySelector('.sidebar-item__check')).not.toBeNull();
+    expect(document.querySelector('svg.sidebar-item__icon')).toBeNull();
+  });
+
   it('renders a count of 0', async () => {
     render(SidebarItem, { label: 'Empty', count: 0 });
     await expect

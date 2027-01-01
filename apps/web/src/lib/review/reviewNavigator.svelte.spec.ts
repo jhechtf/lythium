@@ -478,6 +478,40 @@ describe('ReviewNavigator in a review group', () => {
     await expect.poll(() => navigator.focus?.path).toBe('src/ui.ts');
   });
 
+  it('puts the cursor on a file picked in the sidebar, in another group', async () => {
+    const { navigator } = await guided();
+    await page
+      .getByRole('list', { name: 'Files in User interface' })
+      .getByRole('button', { name: /src\/ui\.ts/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'User interface' }))
+      .toBeVisible();
+    await expect
+      .poll(() => navigator.focus)
+      .toEqual({ path: 'src/ui.ts', line: null });
+    await expect
+      .poll(() => cursor('file')[0])
+      .toBe(document.querySelector('.group-file-card'));
+
+    await page
+      .getByRole('list', { name: 'Files in API changes' })
+      .getByRole('button', { name: /lines 4–4/ })
+      .click();
+    await expect
+      .element(page.getByRole('heading', { name: 'API changes' }))
+      .toBeVisible();
+    await expect
+      .poll(() => cursor('file')[0])
+      .toBe(document.querySelectorAll('.group-file-card')[1]);
+    // J and K carry on from there.
+    navigator.previousFile();
+    await settled();
+    await expect
+      .poll(() => cursor('file')[0])
+      .toBe(document.querySelectorAll('.group-file-card')[0]);
+  });
+
   it('returns from all files to the groups with Esc', async () => {
     const { navigator } = await guided();
     await page.getByRole('button', { name: 'Show all files' }).click();
