@@ -79,8 +79,8 @@
 </script>
 
 <!--
-  An inline review thread: Comment rows (text only, never HTML) and a reply
-  Comment Input. Replies stay in the reviewer's pending review until Finish
+  An inline review thread: Comment rows (GitHub's rendered Markdown, or the
+  source as text without it) and a reply Comment Input. Replies stay in the reviewer's pending review until Finish
   Review publishes them.
 -->
 {#if thread.comments.length > 0}
@@ -98,6 +98,7 @@
   {#each thread.comments as comment (comment.id)}
     <ThreadComment
       {comment}
+      path={thread.path}
       timestamp={comment.pending ? `Pending · ${when(comment)}` : when(comment)}
       {onedit}
       ondelete={ondelete && remove}

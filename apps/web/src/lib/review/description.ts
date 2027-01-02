@@ -1,3 +1,5 @@
+import { openLinksOutside } from './githubLinks.ts';
+
 /** A PR description, ready to preview and to show in full. */
 export type Description = {
   /** The whole description, for `<Markdown>`. */
@@ -38,20 +40,7 @@ export function readDescription(
   const { body } = new DOMParser().parseFromString(bodyHtml, 'text/html');
 
   removeStackSection(body);
-  for (const link of body.querySelectorAll('a[href]')) {
-    const href = link.getAttribute('href') ?? '';
-    if (href.startsWith('#')) continue;
-    // Relative links are relative to GitHub, not to this app.
-    // `URL.canParse` would be shorter, but Safari only has it from 17.
-    try {
-      link.setAttribute('href', new URL(href, prUrl).href);
-    } catch {
-      // Not a valid URL: leave it as it is.
-    }
-    // Following a link must not lose the reviewer's place.
-    link.setAttribute('target', '_blank');
-    link.setAttribute('rel', 'noreferrer');
-  }
+  openLinksOutside(body, prUrl);
 
   const images = [...body.querySelectorAll('img:not(.emoji)')]
     .map((img) => img.getAttribute('src') ?? '')

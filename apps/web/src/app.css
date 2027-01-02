@@ -52,6 +52,9 @@ body {
   --color-workspace-token: light-dark(var(--color-slate-50), #1a1d24);
   /* Inline review threads under a diff line. */
   --color-thread-token: light-dark(var(--color-white), #161b22);
+  /* Removed and added lines in a suggested change; the same as in the diffs. */
+  --color-removed-line-token: light-dark(#fce8e6, #3a1a1a);
+  --color-added-line-token: light-dark(#e6f4ea, #122d1c);
   --color-on-card-token: light-dark(var(--color-slate-900), #c9d1d9);
   --color-muted-token: light-dark(var(--color-slate-600), #8b949e);
   --color-subtle-token: light-dark(var(--color-slate-400), #8b949e);

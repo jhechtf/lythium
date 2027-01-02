@@ -48,6 +48,7 @@ const comment = (over: Partial<ReviewComment>): ReviewComment => ({
   id: 'PRRC_x',
   author: { login: 'me', id: 2, avatarUrl: null },
   body: 'Body',
+  bodyHtml: '',
   createdAt: '2026-01-02T03:04:05Z',
   updatedAt: '2026-01-02T03:04:05Z',
   lastEditedAt: null,

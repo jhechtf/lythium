@@ -143,6 +143,7 @@ const COMMENT_FIELDS = `
 fragment CommentFields on PullRequestReviewComment {
   id
   body
+  bodyHTML
   createdAt
   updatedAt
   lastEditedAt
@@ -303,6 +304,7 @@ mutation DeleteReview($id: ID!) {
 interface GqlComment {
   id: string;
   body: string;
+  bodyHTML: string;
   createdAt: string;
   updatedAt: string;
   lastEditedAt: string | null;
@@ -369,6 +371,7 @@ export function toComment(c: GqlComment): ReviewComment {
         }
       : null,
     body: c.body,
+    bodyHtml: c.bodyHTML,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
     lastEditedAt: c.lastEditedAt ?? null,

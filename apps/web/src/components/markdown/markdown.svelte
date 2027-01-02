@@ -91,6 +91,14 @@
       font-size: 13px;
     }
 
+    /* The swatch GitHub adds after a color code, with its size and color inline. */
+    & :global(code > .circle) {
+      display: inline-block;
+      margin-left: --spacing(1);
+      border-color: var(--color-card-border-token);
+      border-radius: 9999px;
+    }
+
     & :global(pre) {
       padding: --spacing(3);
       border: 1px solid var(--color-card-border-token);

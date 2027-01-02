@@ -673,6 +673,7 @@ describe('pending comments on the review page', () => {
           id: 'PRRC_1',
           author: { login: 'me', id: 2, avatarUrl: null },
           body: 'Only pending comment',
+          bodyHtml: '',
           createdAt: '2026-01-02T03:04:05Z',
           updatedAt: '2026-01-02T03:04:05Z',
           lastEditedAt: null,
