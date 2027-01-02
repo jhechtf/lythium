@@ -87,6 +87,7 @@ const thread: ReviewThread = {
       id: 'PRRC_1',
       author: { login: 'octocat', id: 1, avatarUrl: null },
       body: '<img src=x onerror=alert(1)> Why uppercase?',
+      bodyHtml: '',
       createdAt: '2026-01-02T03:04:05Z',
       updatedAt: '2026-01-02T03:04:05Z',
       lastEditedAt: null,

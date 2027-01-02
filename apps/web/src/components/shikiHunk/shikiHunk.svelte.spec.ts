@@ -38,6 +38,7 @@ const thread = (line: number, body: string): ReviewThread => ({
       id: `C_${line}`,
       author: null,
       body,
+      bodyHtml: '',
       createdAt: '2026-12-24T00:00:00Z',
       updatedAt: '2026-12-24T00:00:00Z',
       lastEditedAt: null,

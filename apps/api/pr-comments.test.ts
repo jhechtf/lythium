@@ -100,6 +100,7 @@ function fakeCommentsGithub(
   const commentNode = (c: FakeComment, viewer: string) => ({
     id: c.id,
     body: c.body,
+    bodyHTML: `<p>${c.body}</p>`,
     createdAt: c.createdAt,
     updatedAt: c.createdAt,
     lastEditedAt: null,
@@ -667,6 +668,7 @@ describe('GET …/review-comments', () => {
           avatarUrl: 'https://avatars/author',
         },
         body: 'Why **this**?',
+        bodyHtml: '<p>Why **this**?</p>',
         createdAt: '2026-12-01T00:00:00Z',
         updatedAt: '2026-12-01T00:00:00Z',
         lastEditedAt: null,

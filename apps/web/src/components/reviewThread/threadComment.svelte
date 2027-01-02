@@ -4,6 +4,8 @@
 
   export type ThreadCommentProps = {
     comment: ReviewComment;
+    /** The file the thread is on. */
+    path: string;
     /** Shown next to the author, e.g. `Pending · Jan 2, 2026`. */
     timestamp: string;
     /** Saves new Markdown for the comment. Without it, no Edit button. */
@@ -19,9 +21,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Comment from '#components/comment/comment.svelte';
+  import CommentBody from '#components/commentBody/commentBody.svelte';
   import CommentInput from '#components/commentInput/commentInput.svelte';
 
-  let { comment, timestamp, onedit, ondelete }: ThreadCommentProps = $props();
+  let { comment, path, timestamp, onedit, ondelete }: ThreadCommentProps =
+    $props();
 
   // Only the reviewer's own pending comments; published ones can't change here.
   const own = $derived(comment.pending && comment.viewerDidAuthor);
@@ -129,7 +133,7 @@
     datetime={comment.createdAt}
     body={comment.body}
     actions={mode === 'view' && (canEdit || canDelete) ? controls : undefined}
-    children={mode === 'edit' ? editor : undefined}
+    children={mode === 'edit' ? editor : comment.bodyHtml ? rendered : undefined}
   />
   {#if mode === 'confirm'}
     <div class="confirm">
@@ -188,6 +192,10 @@
       Delete
     </button>
   {/if}
+{/snippet}
+
+{#snippet rendered()}
+  <CommentBody html={comment.bodyHtml} filename={path} url={comment.htmlUrl} />
 {/snippet}
 
 {#snippet editor()}

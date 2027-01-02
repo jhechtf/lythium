@@ -242,6 +242,11 @@ export interface ReviewComment {
   author: ReviewCommentAuthor | null;
   /** Markdown. */
   body: string;
+  /**
+   * `body` as GitHub rendered and sanitized it, with suggestions as a diff of
+   * the lines they were written against. Empty when nothing in it is visible.
+   */
+  bodyHtml: string;
   createdAt: string;
   updatedAt: string;
   lastEditedAt: string | null;
