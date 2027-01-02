@@ -26,6 +26,8 @@
     threads: ReadonlyMap<string, ReviewThread[]>;
     oncomment?: DiffCardProps['oncomment'];
     onreply?: DiffCardProps['onreply'];
+    onedit?: DiffCardProps['onedit'];
+    ondelete?: DiffCardProps['ondelete'];
   };
 
   export type ReviewWorkspaceProps = {
@@ -341,6 +343,8 @@
         threads={comments && (comments.threads.get(file.filename) ?? [])}
         oncomment={comments?.oncomment}
         onreply={comments?.onreply}
+        onedit={comments?.onedit}
+        ondelete={comments?.ondelete}
         viewed={viewedPaths.has(file.filename)}
         viewedBusy={saving.has(file.filename)}
         onviewedchange={viewed

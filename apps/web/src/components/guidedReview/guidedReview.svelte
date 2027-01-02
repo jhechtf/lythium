@@ -491,6 +491,8 @@
             onviewedchange={(next) => setFileViewed(entry.key, next)}
             oncomment={canWrite ? (req) => review.addComment(req) : undefined}
             onreply={canWrite ? (id, body) => review.reply(id, body) : undefined}
+            onedit={canWrite ? (id, body) => review.editComment(id, body) : undefined}
+            ondelete={canWrite ? (id) => review.deleteComment(id) : undefined}
           />
         {:else}
           <p class="empty">This group has no files.</p>
@@ -629,6 +631,10 @@
         threads: threadsByPath,
         oncomment: canWrite ? (req) => review.addComment(req) : undefined,
         onreply: canWrite ? (id, body) => review.reply(id, body) : undefined,
+        onedit: canWrite
+          ? (id, body) => review.editComment(id, body)
+          : undefined,
+        ondelete: canWrite ? (id) => review.deleteComment(id) : undefined,
       }}
     />
   </div>

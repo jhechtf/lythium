@@ -36,6 +36,10 @@
       req: Omit<CreateReviewCommentRequest, 'commitId'>,
     ) => Promise<ApiResult<unknown>>;
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Edits one of the reviewer's own pending comments. */
+    onedit?: (commentId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Deletes one of the reviewer's own pending comments. */
+    ondelete?: (commentId: string) => Promise<ApiResult<unknown>>;
   };
 </script>
 
@@ -61,6 +65,8 @@
     threads,
     oncomment,
     onreply,
+    onedit,
+    ondelete,
   }: DiffCardProps = $props();
 
   function toggleViewed(event: Event & { currentTarget: HTMLInputElement }) {
@@ -151,6 +157,8 @@
             {threads}
             {oncomment}
             {onreply}
+            {onedit}
+            {ondelete}
           >
             {@render rows()}
           </ShikiHunk>
@@ -225,6 +233,8 @@
                   {threads}
                   {oncomment}
                   {onreply}
+                  {onedit}
+                  {ondelete}
                 >
                   {@render rows()}
                 </ShikiHunk>
@@ -241,13 +251,13 @@
     {#if unplaced.length > 0}
       <p class="note">Comments on lines not shown here</p>
       {#each unplaced as thread (thread.id)}
-        <ReviewThread {thread} {onreply} />
+        <ReviewThread {thread} {onreply} {onedit} {ondelete} />
       {/each}
     {/if}
     {#if placed.other.length > 0}
       <p class="note">Comments on earlier versions of this file</p>
       {#each placed.other as thread (thread.id)}
-        <ReviewThread {thread} {onreply} />
+        <ReviewThread {thread} {onreply} {onedit} {ondelete} />
       {/each}
     {/if}
   {/if}

@@ -22,12 +22,17 @@
       req: Omit<CreateReviewCommentRequest, 'commitId'>,
     ) => Promise<ApiResult<unknown>>;
     onreply?: (threadId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Edits one of the reviewer's own pending comments. */
+    onedit?: (commentId: string, body: string) => Promise<ApiResult<unknown>>;
+    /** Deletes one of the reviewer's own pending comments. */
+    ondelete?: (commentId: string) => Promise<ApiResult<unknown>>;
     /** Shown until Shiki has loaded, and if it fails to. */
     children: Snippet;
   };
 </script>
 
 <script lang="ts">
+  import type { ShikiTransformer } from 'shiki/core';
   import { mount, onDestroy, unmount, untrack } from 'svelte';
   import { on } from 'svelte/events';
   import Button from '#components/button/button.svelte';
@@ -40,8 +45,31 @@
   import { lineKey } from '#lib/review/guided.ts';
   import InlineComposer from './inlineComposer.svelte';
 
-  let { filename, index, rows, side, threads, oncomment, onreply, children }: ShikiHunkProps =
-    $props();
+  let {
+    filename,
+    index,
+    rows,
+    side,
+    threads,
+    oncomment,
+    onreply,
+    onedit,
+    ondelete,
+    children,
+  }: ShikiHunkProps = $props();
+
+  /** Shiki paints its theme's background on `<pre>`; the rows have their own. */
+  const transparentPre: ShikiTransformer = {
+    name: 'lythium:transparent-pre',
+    pre(node) {
+      const { style } = node.properties;
+      if (typeof style !== 'string') return;
+      node.properties.style = style
+        .split(';')
+        .filter((declaration) => !/^\s*background-color\s*:/.test(declaration))
+        .join(';');
+    },
+  };
 
   let html = $state<string | null>(null);
   /** The rows `html` shows; behind `rows` until the next render is done. */
@@ -80,6 +108,7 @@
     const half = side;
     const transformers = [
       commentTransformer(lines, untrack(() => threads), half),
+      transparentPre,
     ];
     import('#lib/highlight/highlighter.ts')
       .then(({ getDiffHighlighter }) => getDiffHighlighter())
@@ -125,11 +154,19 @@
     const app = mount(ReviewThread, {
       target: host,
       props: {
+        // A thread that's gone (its last comment deleted) shows nothing
+        // until the redraw takes its slot away.
         get thread() {
-          return threads.find((t) => t.id === id) ?? initial;
+          return threads.find((t) => t.id === id) ?? { ...initial, comments: [] };
         },
         get onreply() {
           return onreply;
+        },
+        get onedit() {
+          return onedit;
+        },
+        get ondelete() {
+          return ondelete;
         },
       },
     });
@@ -270,7 +307,6 @@
   .shiki-hunk {
     & :global(pre) {
       margin: 0;
-      background-color: transparent !important;
       font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: var(--text-ui);
       line-height: 17px;

@@ -673,3 +673,92 @@ describe('review page', () => {
       .toBeVisible();
   });
 });
+
+describe('pending comments on the review page', () => {
+  it('counts Finish Review down to none when the last pending comment is deleted', async () => {
+    const pending = {
+      id: 'PRRT_1',
+      path: 'child.ts',
+      side: 'RIGHT',
+      line: 1,
+      startSide: null,
+      startLine: null,
+      originalLine: 1,
+      originalStartLine: null,
+      subjectType: 'LINE',
+      isOutdated: false,
+      isResolved: false,
+      viewerCanReply: true,
+      diffHunk: null,
+      pending: true,
+      comments: [
+        {
+          id: 'PRRC_1',
+          author: { login: 'me', id: 2, avatarUrl: null },
+          body: 'Only pending comment',
+          createdAt: '2026-01-02T03:04:05Z',
+          updatedAt: '2026-01-02T03:04:05Z',
+          lastEditedAt: null,
+          pending: true,
+          reviewId: 'PRR_1',
+          replyToId: null,
+          htmlUrl: null,
+          viewerDidAuthor: true,
+          viewerCanUpdate: true,
+          viewerCanDelete: true,
+        },
+      ],
+    };
+    const guided = stubGuided();
+    const fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith('/guided/comments')) {
+          return Response.json({
+            headSha: 'abc',
+            files: [{ path: 'child.ts', threads: [pending] }],
+            pendingReview: { id: 'PRR_1', commitId: 'abc', commentCount: 1 },
+            truncated: false,
+          });
+        }
+        if (
+          url.endsWith('/guided/comments/PRRC_1') &&
+          init?.method === 'DELETE'
+        ) {
+          return new Response(null, { status: 204 });
+        }
+        return guided(input, init);
+      },
+    );
+    vi.stubGlobal('fetch', fetch);
+    await render(Page, props(8, stack));
+    const finish = page.getByRole('button', { name: 'Finish Review' });
+    await finish.click();
+    await expect
+      .element(
+        page.getByText('Your 1 pending comment will be published with it.'),
+      )
+      .toBeVisible();
+    await userEvent.keyboard('{Escape}');
+
+    await page
+      .getByRole('button', { name: 'Delete pending comment' })
+      .click({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Delete comment' }).click();
+    await expect
+      .element(page.getByText('Only pending comment'))
+      .not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      '/pr/acme/web/8/guided/comments/PRRC_1',
+      {
+        method: 'DELETE',
+        headers: undefined,
+        body: undefined,
+      },
+    );
+    await finish.click();
+    await expect
+      .element(page.getByText('You have no pending comments.'))
+      .toBeVisible();
+  });
+});

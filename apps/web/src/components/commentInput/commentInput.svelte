@@ -27,6 +27,13 @@ export type CommentInputProps = {
    * clear the field; reset `value` from the caller once the comment is saved.
    */
   onsubmit?: (markdown: string) => void;
+  /**
+   * Shows a Cancel button, also bound to Escape in the field. The component
+   * leaves `value` as it is; the caller decides what cancelling discards.
+   */
+  oncancel?: () => void;
+  /** Text of the cancel button. */
+  cancelLabel?: string;
   class?: ClassValue;
 };
 </script>
@@ -43,6 +50,8 @@ export type CommentInputProps = {
     disabled = false,
     name,
     onsubmit,
+    oncancel,
+    cancelLabel = 'Cancel',
     class: className,
   }: CommentInputProps = $props();
 
@@ -57,6 +66,15 @@ export type CommentInputProps = {
       return;
     }
     onsubmit?.(value);
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !oncancel || disabled || event.isComposing) {
+      return;
+    }
+    // Handled here, so review shortcuts on Escape leave it alone.
+    event.preventDefault();
+    oncancel();
   }
 </script>
 
@@ -77,14 +95,22 @@ export type CommentInputProps = {
     aria-describedby={hint ? `${id}-hint` : undefined}
     {placeholder}
     {disabled}
+    onkeydown={keydown}
   ></textarea>
   <div class="actions">
     {#if hint}
       <span class="hint" id={`${id}-hint`}>{hint}</span>
     {/if}
-    <Button type="submit" variant="secondary" class="submit" {disabled}>
-      {submitLabel}
-    </Button>
+    <div class="buttons">
+      {#if oncancel}
+        <Button variant="secondary" class="cancel" {disabled} onclick={oncancel}>
+          {cancelLabel}
+        </Button>
+      {/if}
+      <Button type="submit" variant="secondary" class="submit" {disabled}>
+        {submitLabel}
+      </Button>
+    </div>
   </div>
 </form>
 
@@ -182,9 +208,26 @@ export type CommentInputProps = {
     line-height: 14px;
   }
 
-  .actions :global(.button.submit) {
+  .buttons {
+    display: flex;
     flex-shrink: 0;
+    gap: calc(var(--spacing) * 2);
     margin-inline-start: auto;
+  }
+
+  /* A quieter button next to the submit one, with a visible focus ring. */
+  .actions :global(.button.cancel) {
+    --background-color: transparent;
+    --text-color: var(--ci-text);
+    box-shadow: inset 0 0 0 1px var(--ci-border);
+
+    &:focus-visible {
+      outline-color: var(--ci-focus);
+    }
+  }
+
+  .actions :global(.button.submit),
+  .actions :global(.button.cancel) {
     /* Figma's "normal" for Geist 13px; pinned so the button is 29px tall. */
     line-height: 17px;
   }
